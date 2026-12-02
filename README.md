@@ -163,6 +163,25 @@ stack traces, SQL, or row values; logs are message-only by design (a
 driver message can still embed a SQL fragment — recorded limitation, and
 the app-handler log shape is pinned by a test).
 
+## Write-ups
+
+- [BUGS.md](BUGS.md) — Part 1: every defect found in the provided handler,
+  what it caused, the fix, and the test that pins it.
+- [docs/pipeline-debug.md](docs/pipeline-debug.md) — Part 3: the two root
+  causes, which error block is a consequence, why the wrong fix order
+  fails, and the corrected workflow section. The chain is reproduced on a
+  throwaway Postgres; no CI workflow ships here (D037).
+- [VERIFICATION.md](VERIFICATION.md) — Part 4: the accept-offer idempotency
+  path as the part built most with a coding agent — what was produced, what
+  was rejected/rewritten, and how it was proven before committing.
+- [SECURITY.md](SECURITY.md) — Part 5: how the Part 1 bug class is prevented
+  structurally, the authz model, secrets handling, OWASP Top 10 mapping and
+  the disclosed residuals.
+- [PERF.md](PERF.md) — Part 5: the measured LCP, bundle discipline, and the
+  caching decision with its evidence and tradeoff.
+- [docs/technical-questions.md](docs/technical-questions.md) — optional
+  Q3/Q5/Q6, answered against this tree with real `EXPLAIN ANALYZE` plans.
+
 ## Operations
 
 - [ON-CALL.md](ON-CALL.md) — first-15-minutes checklist keyed to the
@@ -322,7 +341,11 @@ scripts/         migrate, seed, live-migration demo
 specs/           living specs (merged at converge)
 changes/         plan-first artifacts + review reports
 docs/            decision log, ADRs, migrations, CWV measurement, demo,
-                 backup/restore concept
+                 backup/restore concept, pipeline debug, technical questions
+BUGS.md          Part 1 defect report
+VERIFICATION.md  Part 4 AI verification note
+SECURITY.md      Part 5 posture, OWASP map, residuals
+PERF.md          Part 5 CWV, bundle discipline, caching decision
 ON-CALL.md       on-call checklist, rollback steps, postmortem template
 Dockerfile       API image (multi-stage, non-root)
 Dockerfile.web   web image (build stage -> unprivileged nginx)
@@ -350,4 +373,15 @@ Dockerfile.web   web image (build stage -> unprivileged nginx)
   `changes/archive/2026-12-02-part-6-ops-docs/`. The backup/restore
   document is a concept with command-verified dev commands and **no
   performed drill** (D034) — stated in the document itself.
-- **Parts 3–5:** not started in this repository yet.
+- **Parts 3–5: converged.** `docs/pipeline-debug.md` (Part 3 analysis +
+  corrected workflow section, chain reproduced on a throwaway Postgres),
+  `VERIFICATION.md` (Part 4; the required unit and E2E tests already
+  existed and are green), `SECURITY.md` and `PERF.md` (Part 5). One runtime
+  change: the explicit SPA cache policy in `web/nginx.conf`, pinned by E2E
+  header assertions (D039). Optional Q3/Q5/Q6 answered in
+  `docs/technical-questions.md` with measured `EXPLAIN ANALYZE` evidence;
+  the index finding is recorded, not shipped (D041). Deltas merged into
+  `specs/assessment-docs/` and `specs/cancellation-ui/`; change archived
+  under `changes/archive/2026-12-02-part-3-5-verification-security-perf/`.
+- **All six parts delivered.** Gates green: 162 API tests + 20 web tests +
+  1 Playwright E2E spec.

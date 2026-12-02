@@ -51,7 +51,7 @@ found — that becomes a Discovered Task, not silent work.
 Done 2026-12-02: chain reproduced on a throwaway Postgres 16 (wrong credential → auth failure; relation absent; credential-only fix → 4 migrations applied; the same query succeeds with no test change), container removed. Fragment parses as YAML; run order ci → typecheck → db:migrate → test:integration; one secret feeds both the service and DATABASE_URL. No CI file added (D037). Gates green.
 
 ### Checkpoint after task 1
-- [ ] gates green · the analysis reviewed by the human (root-cause split
+- [x] gates green · the analysis reviewed by the human (root-cause split
   and fix order are the opinionated part)
 
 ### 2. Cache policy implemented + measured — risk: normal, size: S
@@ -101,7 +101,7 @@ Done 2026-12-02: bug-class table cites code + tests (all verified to exist, incl
 Done 2026-12-02: LCP table, tool/version/profile and transfer figures copied from docs/cwv-measurement.md (both Lighthouse and curl numbers); D036 limitation carried forward verbatim in substance; bundle discipline lists the four runtime deps; the caching decision states policy, why, evidence and tradeoff.
 
 ### Checkpoint after tasks 2–4
-- [ ] gates green · cache headers verified · SECURITY/PERF reviewed by the
+- [x] gates green · cache headers verified · SECURITY/PERF reviewed by the
   human
 
 ### 5. VERIFICATION.md — risk: normal, size: M
@@ -145,17 +145,18 @@ Done 2026-12-02: three rewrites named with their commits (3414315, 3280875, 6d32
 Done 2026-12-02: Q3 carries four real EXPLAIN ANALYZE plans at 200k rows (inserts + trial index inside a rolled-back transaction; demo data verified back to 3 orders). Finding: ORDER BY id LIMIT 100 makes the planner prefer orders_pkey for dense predicates, and a selective predicate with a bad estimate walked 200,002 rows in 15.3 ms; (merchant_id, status, id) removes both the sort and the filter. Q5/Q6 cite shipped code, tests and ADRs; unshipped items labeled.
 
 ### Checkpoint after tasks 5–6
-- [ ] gates green · VERIFICATION and the answers reviewed by the human
+- [x] gates green · VERIFICATION and the answers reviewed by the human
 
 ### 7. README integration + final claim check — risk: normal, size: S
-- [ ] Link the new documents from README (a Deliverables/Docs section),
+- [x] Link the new documents from README (a Deliverables/Docs section),
   update the layout and Status (Parts 3–5 delivered, optional answered).
-- [ ] Re-check every claim, command, endpoint, figure and link in the new
+- [x] Re-check every claim, command, endpoint, figure and link in the new
   documents against the tree; run the full gates and the E2E once more.
 - Acceptance: links resolve · Status matches · no untraced claim · gates
   green
 - Verify: link/claim check · `npm run gates` · `npm run test:e2e`
 - Depends: 6 · Files: `README.md`
+Done 2026-12-02: README gains a Write-ups section (BUGS, pipeline-debug, VERIFICATION, SECURITY, PERF, technical-questions), the layout lists the new root docs, Status records Parts 3–5 converged and all six parts delivered. Every link verified to resolve; gates and E2E re-run green.
 
 ---
 
@@ -171,8 +172,17 @@ Done 2026-12-02: Q3 carries four real EXPLAIN ANALYZE plans at 200k rows (insert
   evidence recorded in docs/technical-questions.md and a repo test pinning
   the index definition. **Needs explicit approval** — schema change outside
   the approved docs+cache scope.
+  **Disposition 2026-12-02 (D041): DECLINED by the user** — recorded as a
+  measured finding with "would ship next", not shipped. Reopen condition in
+  the decision log.
 
-## Converge
+## Converge (2026-12-02)
 
-(after task 7 and human approval: merge the deltas into `specs/`, archive
-the change, update README Status)
+All seven tasks [x]; all three checkpoints approved by the user. The
+Discovered Task (index 005) was declined and recorded as D041. Gates re-run
+green (162 api + 20 web tests, lint, typecheck, both builds) and the E2E
+green including the new cache-header assertions; demo row reset. Deltas
+merged: specs/assessment-docs/ created (5 requirements),
+specs/cancellation-ui/ gains the static asset cache policy (5 requirements
+total). README links verified (13, none missing). Archived to
+changes/archive/2026-12-02-part-3-5-verification-security-perf/.
