@@ -114,28 +114,43 @@ export async function startCancellation(
   scope: SubscriberScope,
   subscriptionId: string,
 ): Promise<{ attempt: unknown; subscription: unknown }> {
-  const subRow = await subscriptionsRepo.getSubscription(pool, scope, subscriptionId);
-  if (subRow == null) throw notFound();
-  const sub = parseSubscription(subRow);
-  if (sub.status !== "active") throw conflict();
+  // "At most one open attempt" is a business invariant (D008): the
+  // check-then-insert must be serialized against concurrent starts, so it
+  // runs in ONE transaction with the subscription row locked FIRST. Without
+  // the lock two concurrent starts both see no open attempt and both insert
+  // (ship review C2-F1).
+  return withTransaction(pool, async (client) => {
+    const subRow = await subscriptionsRepo.lockSubscription(
+      client,
+      scope,
+      subscriptionId,
+    );
+    if (subRow == null) throw notFound();
+    const sub = parseSubscription(subRow);
+    if (sub.status !== "active") throw conflict();
 
-  // One open attempt per subscription: repeat start returns the existing one.
-  const existing = await attemptsRepo.getOpenAttempt(pool, scope, subscriptionId);
-  if (existing != null) {
-    const parsed = attemptRowSchema.safeParse(existing);
+    // One open attempt per subscription: repeat start returns the existing one.
+    const existing = await attemptsRepo.getOpenAttempt(
+      client,
+      scope,
+      subscriptionId,
+    );
+    if (existing != null) {
+      const parsed = attemptRowSchema.safeParse(existing);
+      if (!parsed.success) throw new Error("malformed attempt row");
+      return { attempt: parsed.data, subscription: subRow };
+    }
+
+    const created = await attemptsRepo.createAttempt(
+      client,
+      scope,
+      randomUUID(),
+      subscriptionId,
+    );
+    const parsed = attemptRowSchema.safeParse(created);
     if (!parsed.success) throw new Error("malformed attempt row");
     return { attempt: parsed.data, subscription: subRow };
-  }
-
-  const created = await attemptsRepo.createAttempt(
-    pool,
-    scope,
-    randomUUID(),
-    subscriptionId,
-  );
-  const parsed = attemptRowSchema.safeParse(created);
-  if (!parsed.success) throw new Error("malformed attempt row");
-  return { attempt: parsed.data, subscription: subRow };
+  });
 }
 
 export async function getEligibleOffers(

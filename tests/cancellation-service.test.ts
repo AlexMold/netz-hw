@@ -2,17 +2,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   getSubscription: vi.fn(),
+  lockSubscription: vi.fn(),
   getOpenAttempt: vi.fn(),
   createAttempt: vi.fn(),
   getAttempt: vi.fn(),
   listAcceptedOutcomes: vi.fn(),
   listActiveOffers: vi.fn(),
   listPlans: vi.fn(),
+  clientQuery: vi.fn(),
+  connect: vi.fn(),
+  release: vi.fn(),
 }));
 
-vi.mock("../src/db", () => ({ pool: {} }));
+vi.mock("../src/db", () => ({ pool: { connect: mocks.connect } }));
 vi.mock("../src/repositories/subscriptions", () => ({
   getSubscription: mocks.getSubscription,
+  lockSubscription: mocks.lockSubscription,
 }));
 vi.mock("../src/repositories/attempts", () => ({
   getOpenAttempt: mocks.getOpenAttempt,
@@ -73,7 +78,10 @@ const planRows = [
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.connect.mockResolvedValue({ query: mocks.clientQuery, release: mocks.release });
+  mocks.clientQuery.mockResolvedValue({ rows: [] });
   mocks.getSubscription.mockResolvedValue(subRow);
+  mocks.lockSubscription.mockResolvedValue(subRow);
   mocks.getOpenAttempt.mockResolvedValue(null);
   mocks.createAttempt.mockResolvedValue(attemptRow);
   mocks.getAttempt.mockResolvedValue(attemptRow);
@@ -85,12 +93,12 @@ beforeEach(() => {
 
 describe("startCancellation", () => {
   it("404 when the subscription is not owned", async () => {
-    mocks.getSubscription.mockResolvedValue(null);
+    mocks.lockSubscription.mockResolvedValue(null);
     await expect(startCancellation(scope, "sub-x")).rejects.toMatchObject({ status: 404 });
   });
 
   it("409 when the subscription is not active", async () => {
-    mocks.getSubscription.mockResolvedValue({ ...subRow, status: "paused" });
+    mocks.lockSubscription.mockResolvedValue({ ...subRow, status: "paused" });
     await expect(startCancellation(scope, "sub-1")).rejects.toMatchObject({ status: 409 });
   });
 
@@ -106,6 +114,53 @@ describe("startCancellation", () => {
     const result = await startCancellation(scope, "sub-1");
     expect(mocks.createAttempt).not.toHaveBeenCalled();
     expect(result.attempt).toMatchObject({ id: "a-1" });
+  });
+
+  // Ship review C2-F1: the open-attempt invariant is check-then-insert, so it
+  // must be serialized (D008) — lock FIRST, one transaction, one client.
+  it("locks the subscription before the open-attempt check, on one client in one transaction", async () => {
+    await startCancellation(scope, "sub-1");
+
+    const client = await mocks.connect.mock.results[0]?.value;
+    expect(mocks.lockSubscription).toHaveBeenCalledWith(client, scope, "sub-1");
+    expect(mocks.getOpenAttempt).toHaveBeenCalledWith(client, scope, "sub-1");
+    expect(mocks.createAttempt).toHaveBeenCalledWith(
+      client,
+      scope,
+      expect.any(String),
+      "sub-1",
+    );
+    // Lock precedes the check, which precedes the insert. Number(undefined)
+    // is NaN, so a missing call fails the comparison instead of passing.
+    const lockOrder = Number(mocks.lockSubscription.mock.invocationCallOrder[0]);
+    const checkOrder = Number(mocks.getOpenAttempt.mock.invocationCallOrder[0]);
+    const insertOrder = Number(mocks.createAttempt.mock.invocationCallOrder[0]);
+    expect(lockOrder).toBeLessThan(checkOrder);
+    expect(checkOrder).toBeLessThan(insertOrder);
+    const statements = mocks.clientQuery.mock.calls.map((c) => c[0]);
+    expect(statements).toEqual(["BEGIN", "COMMIT"]);
+    expect(mocks.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("rolls back and releases the client when the insert fails", async () => {
+    mocks.createAttempt.mockRejectedValue(new Error("insert failed"));
+    await expect(startCancellation(scope, "sub-1")).rejects.toThrow("insert failed");
+    const statements = mocks.clientQuery.mock.calls.map((c) => c[0]);
+    expect(statements).toEqual(["BEGIN", "ROLLBACK"]);
+    expect(mocks.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("a start that runs after another committed returns that attempt, never a second insert", async () => {
+    // The serialized path reads the freshest committed state: the first call
+    // inserts, the second sees the row and returns it.
+    mocks.getOpenAttempt
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(attemptRow);
+    const first = await startCancellation(scope, "sub-1");
+    const second = await startCancellation(scope, "sub-1");
+    expect(first.attempt).toMatchObject({ id: "a-1" });
+    expect(second.attempt).toMatchObject({ id: "a-1" });
+    expect(mocks.createAttempt).toHaveBeenCalledTimes(1);
   });
 });
 
