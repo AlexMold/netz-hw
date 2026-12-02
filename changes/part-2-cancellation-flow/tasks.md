@@ -37,8 +37,9 @@ Acceptance: every legal transition and every rejected event tested · machine im
 Done 2026-12-02: 9 machine tests (77 total green). Implementation adjustment recorded: xstate 5.33's raw transition requires an actorScope, so the stateless backend facade is `applyEvent(persistedState, event)` via resolveState + actor rehydration (documented v5 pattern); D022 intent unchanged. `offers_presented` is transient (never persisted); ACCEPT guard requires a non-empty offerId.
 
 ### 6. Repositories: subscriptions, offers, attempts + transaction/lock helpers — risk: high, size: M
-- [ ] Add `src/repositories/{subscriptions,offers,attempts}.ts` with required scope `{merchantId, subscriberId}` (type + runtime guard, D003 pattern), parameterized SQL only; `withTransaction` + `lockSubscription` (FOR UPDATE) helpers in db.ts; unit tests with mocked pool.
+- [x] Add `src/repositories/{subscriptions,offers,attempts}.ts` with required scope `{merchantId, subscriberId}` (type + runtime guard, D003 pattern), parameterized SQL only; `withTransaction` + `lockSubscription` (FOR UPDATE) helpers in db.ts; unit tests with mocked pool.
 Acceptance: every query binds merchant AND subscriber scope (tests assert SQL + values) · scope-less call is a type error and runtime throw · lock helper issues SELECT ... FOR UPDATE inside the transaction · Verify: `npm test -- repos && gates` · Depends: 3 · Files: `src/repositories/subscriptions.ts`, `offers.ts`, `attempts.ts`, `src/db.ts`, `tests/repos.test.ts`
+Done 2026-12-02: 13 repo tests (90 total green). Adjustments recorded: scope guard + withTransaction live in repositories/{scope,transaction}.ts (pool injected as parameter for testability, db.ts unchanged); cooldown history reads outcome snapshots (acceptedAt inside outcome — no extra column, no applied-migration drift); setAcceptance claims the key slot atomically (WHERE key IS NULL + unique constraint).
 
 ### Checkpoint after tasks 4–6
 - [ ] gates green · domain pure + repositories scoped · human review before continuing
