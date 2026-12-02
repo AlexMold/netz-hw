@@ -1,28 +1,37 @@
-# Multi-tenant commerce slice — orders API + cancellation-save flow
+# Cancellation-save flow — a multi-tenant commerce slice
 
-A slice of a multi-tenant commerce platform, built in two parts:
+A subscriber wants to cancel. Before they do, the platform offers them a
+pause, a smaller plan or a discount — and applying that offer must survive
+retries, concurrent requests and a live schema change, on tables shared by
+many merchants.
 
-- **Part 1** — the provided orders handler is fixed and rebuilt on a
-  tenant-safe foundation (JWT auth, scope-enforcing repository, validated
-  boundaries). The original buggy module is preserved as the first commit;
-  the fix landed incrementally on top. Per-defect documentation:
-  [BUGS.md](BUGS.md).
-- **Part 2** — the subscription cancellation-save flow, front to back: a
-  live expand/contract migration, four API actions plus a supporting read,
-  and a React state-machine UI with optimistic accept + rollback, an
-  accessibility pass, one measured Core Web Vital, and a Playwright E2E.
+This repository is that slice, front to back: a fixed orders API, a
+state-machine React flow, an expand/contract migration run under traffic,
+and the write-ups that explain and prove each decision.
 
-Parts 3–6 (pipeline debug, verification, security/perf, ops docs) build on
-this foundation — see Status below.
+![The cancellation flow: start, offers, accept a 20% discount, confirm](docs/demo/preview.gif)
 
-## Quick start (Docker only, one command)
+*The real flow against the running stack — start → offers → accept 20% off
+→ confirm (8.5 s). [Full recording (mp4)](docs/demo/cancellation-flow.mp4).
+Recorded by the **same spec and assertions** as the E2E test; only the
+pacing is staged, no behavior is faked.*
+
+## Run it
 
 ```bash
 docker compose up --build
 ```
 
+**Open http://localhost:8081** — the cancellation flow. No manual token
+step: the stack mints its own dev token.
+
+That is the whole reviewer path: Docker only. The stack migrates and seeds
+itself on start.
+
+<details>
+<summary><b>Ports, probes, dev token and curl examples</b></summary>
+
 - **Web UI: http://localhost:8081** (loopback-only) — the cancellation flow.
-  No manual token step: the page reads a dev token the stack mints itself.
 - API: http://localhost:3000 (loopback-only)
 - Postgres 16: localhost:5432 (loopback-only), seeded with two merchants
 - Liveness: `curl http://localhost:3000/healthz` → `{"status":"ok"}`
@@ -67,74 +76,24 @@ Subscriptions: `sub-1` (`m-1`/`s-1`, plan `p-1-pro`, 40 days tenure →
 eligible for all three offers) and `sub-2` (`m-2`/`s-2`, 10 days tenure →
 ineligible). The web page shows `sub-1`.
 
-## Local development
+</details>
 
-```bash
-npm ci                      # API deps, reproducible from the lockfile
-npm --prefix web ci         # web deps (separate package, D026)
-cp .env.example .env        # dev placeholders; never commit real secrets
-docker compose up -d db     # Postgres only
-npm run db:migrate          # ordered migrations, tracked, re-run is a no-op
-npm run db:seed             # idempotent dev seed (base + offer catalog)
-npm run dev                 # tsx watch on :3000
-npm run token -- --merchant m-1 [--subscriber s-1]   # dev-only minter
-```
+## What the flow does
 
-Web dev server: `npm --prefix web run dev` (Vite on :5173). It proxies
-`/v1` to the API on :3000 and `/dev-token.json` to the compose web service
-on :8081 — so run the stack for the token, or use the composed UI directly.
+1. **Start** — the subscriber opens a cancellation. One open attempt per
+   subscription, even under concurrent starts.
+2. **Offers** — the API returns only what this subscriber is eligible for:
+   pause, a smaller plan, or a discount. Eligibility is pure domain logic.
+3. **Accept** — the offer applies exactly once. A retry with the same key
+   replays the stored outcome; it never doubles the discount. The UI shows
+   the effect immediately and rolls back if the server refuses.
+4. **Confirm** — or they leave anyway, and the subscription cancels.
 
-Gates (one command): `npm run gates` — typecheck (API + web), lint,
-unit/component tests (API + web), API build, web build. Individually:
-`npm run typecheck` · `npm run lint` · `npm test` · `npm run build` ·
-`npm run build:web`.
+Every query is scoped to the authenticated merchant **and** subscriber.
+Ids from the client are never trusted; a foreign id is a 404, not a leak.
 
-Note: `JWT_SECRET` must be at least 32 characters (HS256 key-strength
-guard). A stale `.env` from an earlier commit fails fast at import —
-re-copy from `.env.example`.
-
-### End-to-end test
-
-```bash
-npx playwright install chromium   # once per machine
-npm run test:e2e                  # starts the compose stack, or reuses a running one
-```
-
-One spec: start → accept the discount offer → confirm, asserting the
-persisted subscription state through the API, not only through UI text.
-It resets the seeded demo subscription first, so the run is repeatable.
-Observed behavior: the containers stay up after the run (the Docker daemon
-owns them, not the `docker compose up` process Playwright supervises) —
-stop them with `docker compose down` when you are done.
-
-### Demo recording
-
-[docs/demo/cancellation-flow.mp4](docs/demo/cancellation-flow.mp4) — the
-real happy path against the compose stack: start → offers → accept the
-discount → confirm (8.5 s, 1280×720, H.264, 61 kB).
-
-It is recorded by the **same spec and assertions** as the E2E test, in a
-`demo` project that adds only video capture and pacing (`slowMo`) — no
-behavior is staged. Re-record and convert:
-
-```bash
-npm run demo:record
-ffmpeg -y -i "$(find test-results -name video.webm | head -1)" \
-  -c:v libx264 -crf 23 -pix_fmt yuv420p -movflags +faststart -an \
-  docs/demo/cancellation-flow.mp4
-```
-
-### Live migration demo
-
-```bash
-npm run demo:live-migration
-```
-
-Replays expand → backfill → contract on the dev database while concurrent
-old-code-shaped traffic runs. Ordered steps, evidence and the rollback
-story: [docs/migrations.md](docs/migrations.md). Dev database only.
-
-## API contract
+<details>
+<summary><b>API contract — routes, token rules, errors</b></summary>
 
 | Route | Auth | Behavior |
 |---|---|---|
@@ -163,10 +122,109 @@ stack traces, SQL, or row values; logs are message-only by design (a
 driver message can still embed a SQL fragment — recorded limitation, and
 the app-handler log shape is pinned by a test).
 
-## Write-ups
+</details>
+
+## What is proven, not claimed
+
+| | Evidence |
+|---|---|
+| **Tests** | 162 API + 20 web (Vitest), 1 Playwright E2E asserting the **persisted** state through the API |
+| **Live migration** | expand → backfill → contract under concurrent traffic: 52 reads / 52 writes / **0 errors**; an old-code INSERT after the contract step still works |
+| **Concurrency** | 8 parallel accepts with one idempotency key → 8×200, discount applied **once**; 5 parallel starts → one attempt |
+| **Core Web Vital** | median LCP **1806 ms** (lab, mobile profile), accessibility 1.00, CLS 0 |
+| **Failure behavior** | `/readyz` 200 → 503 with the database stopped → 200, while `/healthz` stayed up |
+
+One command runs every gate: `npm run gates` (typecheck, lint, tests,
+both builds).
+
+<details>
+<summary><b>Running the tests, the E2E, the demos — and local development</b></summary>
+
+### End-to-end test
+
+```bash
+npx playwright install chromium   # once per machine
+npm run test:e2e                  # starts the compose stack, or reuses a running one
+```
+
+One spec: start → accept the discount offer → confirm, asserting the
+persisted subscription state through the API, not only through UI text.
+It resets the seeded demo subscription first, so the run is repeatable.
+Observed behavior: the containers stay up after the run (the Docker daemon
+owns them, not the `docker compose up` process Playwright supervises) —
+stop them with `docker compose down` when you are done.
+
+### Demo recording
+
+[docs/demo/cancellation-flow.mp4](docs/demo/cancellation-flow.mp4) — the
+real happy path against the compose stack (8.5 s, 1280×720, H.264, 61 kB).
+The animated preview above is generated from it. Re-record and convert:
+
+```bash
+npm run demo:record
+ffmpeg -y -i "$(find test-results -name video.webm | head -1)" \
+  -c:v libx264 -crf 23 -pix_fmt yuv420p -movflags +faststart -an \
+  docs/demo/cancellation-flow.mp4
+ffmpeg -y -i docs/demo/cancellation-flow.mp4 \
+  -vf "fps=10,scale=720:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128[p];[s1][p]paletteuse=dither=bayer" \
+  docs/demo/preview.gif
+```
+
+### Live migration demo
+
+```bash
+npm run demo:live-migration
+```
+
+Replays expand → backfill → contract on the dev database while concurrent
+old-code-shaped traffic runs. Ordered steps, evidence and the rollback
+story: [docs/migrations.md](docs/migrations.md). Dev database only.
+
+### Local development (without the full stack)
+
+```bash
+npm ci                      # API deps, reproducible from the lockfile
+npm --prefix web ci         # web deps (separate package, D026)
+cp .env.example .env        # dev placeholders; never commit real secrets
+docker compose up -d db     # Postgres only
+npm run db:migrate          # ordered migrations, tracked, re-run is a no-op
+npm run db:seed             # idempotent dev seed (base + offer catalog)
+npm run dev                 # tsx watch on :3000
+npm run token -- --merchant m-1 [--subscriber s-1]   # dev-only minter
+```
+
+Web dev server: `npm --prefix web run dev` (Vite on :5173). It proxies
+`/v1` to the API on :3000 and `/dev-token.json` to the compose web service
+on :8081 — so run the stack for the token, or use the composed UI directly.
+
+Gates individually: `npm run typecheck` · `npm run lint` · `npm test` ·
+`npm run build` · `npm run build:web`.
+
+Note: `JWT_SECRET` must be at least 32 characters (HS256 key-strength
+guard). A stale `.env` from an earlier commit fails fast at import —
+re-copy from `.env.example`.
+
+</details>
+
+## Deliverables
+
+| Part | What | Where |
+|---|---|---|
+| 1 | Fixed orders handler + every defect documented | [BUGS.md](BUGS.md) · `src/` |
+| 2 | Migration, API, React flow | `db/migrations/`, `src/`, `web/` · [docs/migrations.md](docs/migrations.md) |
+| 3 | Pipeline debug write-up + corrected workflow section | [docs/pipeline-debug.md](docs/pipeline-debug.md) |
+| 4 | Unit + E2E tests, AI verification note | [VERIFICATION.md](VERIFICATION.md) |
+| 5 | Security posture and measured performance | [SECURITY.md](SECURITY.md) · [PERF.md](PERF.md) |
+| 6 | Backup/restore concept, rollback, on-call | [docs/backup-restore.md](docs/backup-restore.md) · [ON-CALL.md](ON-CALL.md) |
+| opt | Technical questions Q3 / Q5 / Q6 | [docs/technical-questions.md](docs/technical-questions.md) |
+
+<details>
+<summary><b>What each document covers</b></summary>
 
 - [BUGS.md](BUGS.md) — Part 1: every defect found in the provided handler,
-  what it caused, the fix, and the test that pins it.
+  what it caused, the fix, and the test that pins it. The original buggy
+  module is preserved as the repository's first commit; the fix landed
+  incrementally on top.
 - [docs/pipeline-debug.md](docs/pipeline-debug.md) — Part 3: the two root
   causes, which error block is a consequence, why the wrong fix order
   fails, and the corrected workflow section. The chain is reproduced on a
@@ -181,9 +239,6 @@ the app-handler log shape is pinned by a test).
   caching decision with its evidence and tradeoff.
 - [docs/technical-questions.md](docs/technical-questions.md) — optional
   Q3/Q5/Q6, answered against this tree with real `EXPLAIN ANALYZE` plans.
-
-## Operations
-
 - [ON-CALL.md](ON-CALL.md) — first-15-minutes checklist keyed to the
   shipped probes (`/healthz` liveness vs `/readyz` readiness), rollback
   steps (roll the app back, keep the database forward per
@@ -196,6 +251,8 @@ the app-handler log shape is pinned by a test).
   dev stack itself runs no backup job.
 - [docs/migrations.md](docs/migrations.md) — ordered expand/contract
   steps, the live-demo evidence and the rollback story.
+
+</details>
 
 ## Key Decisions (with tradeoffs)
 
@@ -269,7 +326,8 @@ Full ledger: [docs/decision-log.md](docs/decision-log.md).
     tested); a failed reconcile keeps the applied effect and warns rather
     than rolling back a change the server already persisted.
 
-## Assumptions and honest mocks
+<details>
+<summary><b>Assumptions and honest mocks</b></summary>
 
 - **Status enum** `pending|paid|refunded|cancelled` is an assumption — the
   task provides no enum (D007).
@@ -315,7 +373,10 @@ What we would ship next: secret rotation (kid/JWKS), rate limiting,
 keyset pagination, the pause-resume job, a real session/login for the web,
 field CWV (RUM) including INP, and a tuned pool/load profile.
 
-## Repository layout
+</details>
+
+<details>
+<summary><b>Repository layout</b></summary>
 
 ```
 src/
@@ -332,7 +393,7 @@ src/
 web/             standalone Vite + React + TS package (D026)
   src/           api client, UI wrapper machine, flow component, styles
   tests/         Vitest + Testing Library component/machine tests
-  nginx.conf     static SPA + same-origin /v1 proxy
+  nginx.conf     static SPA + same-origin /v1 proxy + cache policy
 tests/           Vitest + supertest (API)
 e2e/             Playwright spec (compose stack)
 db/migrations/   001 init · 002 expand · 003 backfill · 004 contract
@@ -351,28 +412,32 @@ Dockerfile       API image (multi-stage, non-root)
 Dockerfile.web   web image (build stage -> unprivileged nginx)
 ```
 
+</details>
+
 ## Status
 
-- **Part 1: converged.** 8 tasks plus remediation cycles; the change is
-  archived under `changes/archive/2026-12-02-part-1-orders-fix/` and its
-  deltas merged into `specs/`.
+**All six parts delivered and converged.** Gates green: 162 API tests +
+20 web tests + 1 Playwright E2E spec. Each part's plan, tasks and review
+reports are archived under `changes/archive/`; the verified behavior lives
+in `specs/`.
+
+The Part 2 ship review (four personas over the whole change) returned
+**DEGRADE**: every BLOCK was closed and re-verified, and the remaining
+optional findings are recorded residuals rather than silent gaps.
+
+<details>
+<summary><b>Per-part detail and recorded residuals</b></summary>
+
+- **Part 1: converged.** 8 tasks plus remediation cycles; archived under
+  `changes/archive/2026-12-02-part-1-orders-fix/`, deltas merged into
+  `specs/`.
 - **Part 2: converged.** 18 tasks (including the carries and the
   user-requested demo artifact) plus a ship-review remediation cycle.
-  Ship review: four personas over the whole change, verdict **DEGRADE** —
-  every BLOCK closed and re-verified (code recheck cycle 2: PASS); the
-  remaining optional findings are recorded residuals (no OS image scan,
-  the shared E2E dev row, the lab-only CWV protocol limit accepted in
-  D036). Reports: `changes/archive/2026-12-02-part-2-cancellation-flow/reviews/`.
-  Deltas merged into `specs/` (tenant-auth, orders-api, health,
+  Code recheck cycle 2: PASS. Reports:
+  `changes/archive/2026-12-02-part-2-cancellation-flow/reviews/`. Deltas
+  merged into `specs/` (tenant-auth, orders-api, health,
   cancellation-flow, cancellation-ui, subscriptions, schema-migrations).
-  ADRs 0003–0005 added. Gates green: 162 API tests + 20 web tests +
-  1 Playwright E2E spec.
-- **Part 6: converged (docs only).** `ON-CALL.md` and
-  `docs/backup-restore.md` shipped; the ops-docs delta merged into
-  `specs/ops-docs/`, change archived under
-  `changes/archive/2026-12-02-part-6-ops-docs/`. The backup/restore
-  document is a concept with command-verified dev commands and **no
-  performed drill** (D034) — stated in the document itself.
+  ADRs 0003–0005 added.
 - **Parts 3–5: converged.** `docs/pipeline-debug.md` (Part 3 analysis +
   corrected workflow section, chain reproduced on a throwaway Postgres),
   `VERIFICATION.md` (Part 4; the required unit and E2E tests already
@@ -381,7 +446,20 @@ Dockerfile.web   web image (build stage -> unprivileged nginx)
   header assertions (D039). Optional Q3/Q5/Q6 answered in
   `docs/technical-questions.md` with measured `EXPLAIN ANALYZE` evidence;
   the index finding is recorded, not shipped (D041). Deltas merged into
-  `specs/assessment-docs/` and `specs/cancellation-ui/`; change archived
-  under `changes/archive/2026-12-02-part-3-5-verification-security-perf/`.
-- **All six parts delivered.** Gates green: 162 API tests + 20 web tests +
-  1 Playwright E2E spec.
+  `specs/assessment-docs/` and `specs/cancellation-ui/`; archived under
+  `changes/archive/2026-12-02-part-3-5-verification-security-perf/`.
+- **Part 6: converged (docs only).** `ON-CALL.md` and
+  `docs/backup-restore.md` shipped; the ops-docs delta merged into
+  `specs/ops-docs/`, archived under
+  `changes/archive/2026-12-02-part-6-ops-docs/`. The backup/restore
+  document is a concept with command-verified dev commands and **no
+  performed drill** (D034) — stated in the document itself.
+
+Recorded residuals: no OS image CVE scan and tag-pinned node bases; no
+rate limiting, token revocation or database RLS; a merchant-wide
+idempotency namespace; the E2E shares one dev fixture row (D032); the CWV
+protocol limitation is lab-only and accepted (D036); backup/restore is
+unproven by a drill (D034); the measured index finding is documented, not
+shipped (D041).
+
+</details>
