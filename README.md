@@ -158,4 +158,4 @@ docs/            decision log (ADRs land at converge)
 
 Part 1: tasks 1–8 implemented; every task passes a fresh-context review
 gate before it is marked done (reports and remediation cycles in
-`changes/part-1-orders-fix/reviews/`). Parts 2–6 in progress.
+`changes/archive/2026-12-02-part-1-orders-fix/reviews/`). Parts 2–6 in progress.

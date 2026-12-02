@@ -99,5 +99,5 @@ handler's problems are not limited to the obvious ones.
   matrix, injection probes, forced 500s, log hygiene.
 - Review-driven hardening of our own intermediate code (error-middleware
   stack leak, healthcheck regression, body-parser client-error mapping) is
-  documented in `changes/part-1-orders-fix/reviews/` — those were defects
+  documented in `changes/archive/2026-12-02-part-1-orders-fix/reviews/` — those were defects
   in the fix, not in the original module, and are recorded there honestly.
