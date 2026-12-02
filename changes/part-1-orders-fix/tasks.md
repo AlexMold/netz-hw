@@ -15,6 +15,11 @@ Review 2026-12-02: DEGRADE — F1–F7 record-only (`reviews/task-2-adversarial.
 ### 3. Local Postgres + server skeleton — risk: normal, size: M
 - [ ] Add `docker-compose.yml` (postgres:16 service, healthcheck, init mount), `db/init.sql` (orders table with the provided columns + seed rows for two merchants, documented assumption), `src/app.ts` (express app factory + orders router mounted at /v1), `src/server.ts` (listen).
 Acceptance: `docker compose up -d` creates and seeds the orders table · `npm run dev` serves and `GET /v1/orders?status=paid` returns HTTP 200 (buggy payload expected until task 7) · gates green · Verify: `npm run typecheck && npm run lint && npm test && npm run build` + manual curl · Depends: 2 · Files: `docker-compose.yml`, `db/init.sql`, `src/app.ts`, `src/server.ts`
+Review 2026-12-02: BLOCK — C4 (express.json without error middleware leaks stack/paths on malformed POST). Report: `reviews/task-3-adversarial.md`. Remediation: Fix C4 (cycle 1) below.
+
+### Fix C4 (cycle 1) — task 3 review blocker — risk: normal, size: M
+- [ ] Add fail-closed JSON error middleware to `src/app.ts` (body-parse failure → 400 generic, anything else → 500 generic; replaces Express's default HTML/stack handler). Regression guard: `tests/app.test.ts` (malformed POST → 400 JSON, no internals) + env bootstrap (`vitest.config.ts`, `tests/setup.ts` — pulled forward from task 5, required by the guard). Cheap optional hardening from the same review: PORT validation (F3), db port bound to 127.0.0.1 (F5), init.sql empty-volume note (F7), proposal annotation numbering refresh (F2).
+Acceptance: malformed POST returns 400 `{"error":"invalid JSON body"}` with no stack/paths · guard test fails without the handler · gates green · Verify: `npm test` + gates + curl POST · Depends: 3 · Files: `src/app.ts`, `src/server.ts`, `docker-compose.yml`, `vitest.config.ts`, `tests/setup.ts`, `tests/app.test.ts`, `changes/part-1-orders-fix/proposal.md`
 
 ### 4. Containerize: one-command isolated startup (D014) — risk: normal, size: M
 - [ ] Add multi-stage `Dockerfile` (node:22-alpine, npm ci, build, run dist/src/server.js) and `.dockerignore`; extend `docker-compose.yml` with the api service (depends_on db healthy, port 3000, dev-placeholder env). Carry-overs: format `package.json` (npm left it single-line) and fix `src/db.ts` comment wording (review F1: "must go through", not "goes through").
@@ -24,8 +29,8 @@ Acceptance: from a clean checkout `docker compose up --build` starts db + api wi
 - [ ] gates green · first commit is the untouched snippet · one-command startup works end-to-end · human review before continuing
 
 ### 5. JWT auth middleware (subscriber-scoped, extensible) — risk: high, size: M
-- [ ] Add `src/middleware/auth.ts` (jose HS256 verify of `Authorization: Bearer`; required `merchantId` claim; optional `subscriberId`; sets `req.auth`; 401 on any failure), dev-only `src/scripts/mint-token.ts`, and unit tests. Test env bootstrap (review F2): `vitest.config.ts` + `tests/setup.ts` setting DATABASE_URL/JWT_SECRET before imports (db.ts throws at import otherwise); cover the unset-DATABASE_URL branch.
-Acceptance: valid token → `req.auth = { merchantId, subscriberId? }` · missing header / bad signature / expired / missing merchantId claim → 401 (each covered by a test) · gates green · Verify: `npm test -- auth && npm run typecheck && npm run lint` · Depends: 4 · Files: `src/middleware/auth.ts`, `src/scripts/mint-token.ts`, `tests/auth.test.ts`, `vitest.config.ts`, `tests/setup.ts`
+- [ ] Add `src/middleware/auth.ts` (jose HS256 verify of `Authorization: Bearer`; required `merchantId` claim; optional `subscriberId`; sets `req.auth`; 401 on any failure), dev-only `src/scripts/mint-token.ts`, and unit tests. Env bootstrap already landed in Fix C4; cover the unset-DATABASE_URL branch here (review F2 carry).
+Acceptance: valid token → `req.auth = { merchantId, subscriberId? }` · missing header / bad signature / expired / missing merchantId claim → 401 (each covered by a test) · gates green · Verify: `npm test -- auth && npm run typecheck && npm run lint` · Depends: 4 · Files: `src/middleware/auth.ts`, `src/scripts/mint-token.ts`, `tests/auth.test.ts`
 
 ### 6. Scope-enforcing orders repository — risk: high, size: S
 - [ ] Add `src/repositories/orders.ts`: `listOrders(scope: { merchantId: string }, status)` — merchantId required by type plus a runtime guard; parameterized SQL only; unit tests with a mocked pool.

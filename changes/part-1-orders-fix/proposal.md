@@ -69,7 +69,7 @@ Rejected alternatives:
   placeholders only.
 - Gates: typecheck, lint, unit tests, build. Playwright arrives with the
   Part 2 UI.
-- The assessment requires ≥8 incremental commits overall; Part 1 produces ~7.
+- The assessment requires ≥8 incremental commits overall; Part 1 produces ~8.
 - The snapshot commit intentionally contains broken code; gates apply from
   task 2 onward (the snippet type-checks once `src/db.ts` exists).
 
@@ -79,15 +79,15 @@ Self-check A1–A6 (agent, 2026-12-02):
 
 - A1: all tasks have objectively checkable done-states (git evidence, gate
   commands, test names). No unmeasurable tasks found.
-- A2: dependency order verified — task 6 depends on 4 and 5; both listed
+- A2: dependency order verified — task 7 depends on 5 and 6; both listed
   earlier. No forward references.
-- A3: tasks 4–6 have explicit test plans; tasks 1–3 are verified by git
-  evidence / gates / smoke; task 7 (docs) by review + clean-clone smoke.
+- A3: tasks 5–7 have explicit test plans; tasks 1–4 are verified by git
+  evidence / gates / docker smoke; task 8 (docs) by review + clean-clone smoke.
   Declared in Testing Strategy.
 - A4: acceptance criteria are behavioral (status codes, scoping, parameter
   binding), not "works well".
 - A5: no ADRs exist yet; approach matches active rows D001–D004. No conflict.
-- A6: behavior tasks 4–6 map 1:1 to delta requirements. Tasks 1–3 (snapshot,
-  scaffold) and 7 (deliverable docs) carry no behavior requirement — they are
-  assessment-mandated artifacts supporting the two capabilities; flagged here
-  for the reviewer rather than silently excluded.
+- A6: behavior tasks 5–7 map 1:1 to delta requirements. Tasks 1–4 (snapshot,
+  scaffold, containerization) and 8 (deliverable docs) carry no behavior
+  requirement — they are assessment-mandated artifacts supporting the two
+  capabilities; flagged here for the reviewer rather than silently excluded.
