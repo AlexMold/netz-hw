@@ -1,5 +1,7 @@
 import express, { type ErrorRequestHandler } from "express";
+import cancellationRouter from "./routes/cancellation";
 import ordersRouter from "./routes/orders";
+import subscriptionsRouter from "./routes/subscriptions";
 
 // Fail-closed JSON errors (D004/D007): known body-parser failures map to
 // their client-error status, anything else → 500, generic bodies only.
@@ -51,6 +53,8 @@ export function createApp() {
   });
   app.use(express.json());
   app.use("/v1", ordersRouter);
+  app.use("/v1", subscriptionsRouter);
+  app.use("/v1", cancellationRouter);
   app.use(errorHandler);
   return app;
 }

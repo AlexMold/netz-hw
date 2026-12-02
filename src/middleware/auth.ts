@@ -83,3 +83,18 @@ export function getAuth(req: Request): AuthContext {
   }
   return req.auth;
 }
+
+// Subscriber-scoped endpoints require the subscriberId claim (D025): a valid
+// merchant-only token gets 403, never data access.
+export function requireSubscriber(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  const auth = getAuth(req);
+  if (!auth.subscriberId) {
+    res.status(403).json({ error: "subscriber context required" });
+    return;
+  }
+  next();
+}

@@ -18,9 +18,9 @@ INSERT INTO subscribers (id, merchant_id, email) VALUES
   ('s-2', 'm-2', 'subscriber-two@example.test')
 ON CONFLICT (id) DO NOTHING;
 
-INSERT INTO subscriptions (id, merchant_id, subscriber_id, plan_id, status, current_period_start, current_period_end) VALUES
-  ('sub-1', 'm-1', 's-1', 'p-1-pro',   'active', now() - interval '40 days', now() + interval '20 days'),
-  ('sub-2', 'm-2', 's-2', 'p-2-basic', 'active', now() - interval '10 days', now() + interval '20 days')
+INSERT INTO subscriptions (id, merchant_id, subscriber_id, plan_id, status, current_period_start, current_period_end, created_at) VALUES
+  ('sub-1', 'm-1', 's-1', 'p-1-pro',   'active', now() - interval '40 days', now() + interval '20 days', now() - interval '40 days'),
+  ('sub-2', 'm-2', 's-2', 'p-2-basic', 'active', now() - interval '10 days', now() + interval '20 days', now() - interval '10 days')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO orders (id, merchant_id, total_cents, status) VALUES
