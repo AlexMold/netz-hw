@@ -16,11 +16,12 @@ Acceptance: checklist actionable against this tree (every command/endpoint exist
 Done 2026-12-02: time-boxed first-15-minutes checklist (probe split healthz/readyz, recent-change check via logs + schema_migrations, DB side via pg_stat_activity with the pool ceiling and the FOR UPDATE serialization named, decide-and-capture). Rollback: roll the app back, keep the DB forward (ADR 0004 + the recorded old_code_insert_default_ok evidence), never improvise a reverse migration; a DB restore points at the unproven concept doc and escalates. Known-failure-mode table includes the dev-token expiry and the "409 is often correct behavior" case. Blameless postmortem template with owners/dates. Every command verified to execute against the live stack (probes 200, both psql queries run, dev-token service exists); every referenced file exists.
 
 ### Checkpoint after tasks 1–2
-- [ ] gates green · both documents reviewed by the human · claims match the tree
+- [x] gates green · both documents reviewed by the human · claims match the tree
 
 ### 3. README integration + final claim check — risk: normal, size: S
-- [ ] Link both documents from README (ops section), update Status (Part 6 delivered), and re-check every claim in the two new docs against the tree and recorded evidence (no private paths, English only).
+- [x] Link both documents from README (ops section), update Status (Part 6 delivered), and re-check every claim in the two new docs against the tree and recorded evidence (no private paths, English only).
 Acceptance: README links resolve · Status matches · every command/endpoint/number in the new docs traced to the tree or to recorded evidence · Verify: manual review + link/command check · Depends: 2 · Files: `README.md`
+Done 2026-12-02: README gains an Operations section linking ON-CALL.md, docs/backup-restore.md and docs/migrations.md; the layout lists ON-CALL.md; Status records Part 6 converged. All four links verified to resolve; every endpoint/command/file referenced by the new docs verified against the tree (probes 200, psql queries executed, dev-token service exists, ADR 0004 present). Privacy scan clean. Human review of both documents happened before this task (user: keep as is); no extra work added.
 
 ## Testing Strategy
 
@@ -33,3 +34,11 @@ review at the checkpoint.
 ## Discovered Tasks
 
 (empty until execution finds work the change did not cover)
+
+## Converge (2026-12-02)
+
+All three tasks [x]; checkpoint approved by the user after reading both
+documents. Gates re-run green (162 api + 20 web tests, lint, typecheck,
+builds). Docs-only change: no runtime behavior changed, so the behavior
+specs are untouched; the ops-docs delta merged into specs/ops-docs/.
+Archived to changes/archive/2026-12-02-part-6-ops-docs/.

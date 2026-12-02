@@ -163,6 +163,21 @@ stack traces, SQL, or row values; logs are message-only by design (a
 driver message can still embed a SQL fragment — recorded limitation, and
 the app-handler log shape is pinned by a test).
 
+## Operations
+
+- [ON-CALL.md](ON-CALL.md) — first-15-minutes checklist keyed to the
+  shipped probes (`/healthz` liveness vs `/readyz` readiness), rollback
+  steps (roll the app back, keep the database forward per
+  [ADR 0004](docs/adr/0004-expand-contract-nullable.md)), known failure
+  modes, and a blameless postmortem template.
+- [docs/backup-restore.md](docs/backup-restore.md) — backup frequency,
+  retention policy, RPO/RTO targets and the restore procedure we would
+  actually run. **A concept: no restore drill was performed** (D034); the
+  dev-stack commands are command-verified on a scratch database, and the
+  dev stack itself runs no backup job.
+- [docs/migrations.md](docs/migrations.md) — ordered expand/contract
+  steps, the live-demo evidence and the rollback story.
+
 ## Key Decisions (with tradeoffs)
 
 Full ledger: [docs/decision-log.md](docs/decision-log.md).
@@ -306,7 +321,9 @@ db/seed*.sql     idempotent dev seed (base + offer catalog)
 scripts/         migrate, seed, live-migration demo
 specs/           living specs (merged at converge)
 changes/         plan-first artifacts + review reports
-docs/            decision log, ADRs, migrations, CWV measurement, demo
+docs/            decision log, ADRs, migrations, CWV measurement, demo,
+                 backup/restore concept
+ON-CALL.md       on-call checklist, rollback steps, postmortem template
 Dockerfile       API image (multi-stage, non-root)
 Dockerfile.web   web image (build stage -> unprivileged nginx)
 ```
@@ -327,6 +344,10 @@ Dockerfile.web   web image (build stage -> unprivileged nginx)
   cancellation-flow, cancellation-ui, subscriptions, schema-migrations).
   ADRs 0003–0005 added. Gates green: 162 API tests + 20 web tests +
   1 Playwright E2E spec.
-- **Parts 3–5:** not started in this repository yet. **Part 6** (ops docs:
-  ON-CALL.md, backup/restore concept, rollback runbook) is planned after
-  this converge (D034).
+- **Part 6: converged (docs only).** `ON-CALL.md` and
+  `docs/backup-restore.md` shipped; the ops-docs delta merged into
+  `specs/ops-docs/`, change archived under
+  `changes/archive/2026-12-02-part-6-ops-docs/`. The backup/restore
+  document is a concept with command-verified dev commands and **no
+  performed drill** (D034) — stated in the document itself.
+- **Parts 3–5:** not started in this repository yet.
