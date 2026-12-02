@@ -52,26 +52,10 @@ export default function App() {
 			{view.state === "loading" && <p role="status">Loading subscription…</p>}
 			{view.state === "error" && <p role="alert">{view.message}</p>}
 			{view.state === "ready" && (
-				<>
-					<dl>
-						<dt>Plan</dt>
-						<dd>{view.subscription.plan_id}</dd>
-						<dt>Status</dt>
-						<dd>{view.subscription.status}</dd>
-						<dt>Current period ends</dt>
-						<dd>{view.subscription.current_period_end.slice(0, 10)}</dd>
-						<dt>Discount</dt>
-						<dd>{view.subscription.discount_percent ?? 0}%</dd>
-						<dt>Paused until</dt>
-						<dd>
-							{view.subscription.paused_until?.slice(0, 10) ?? "not paused"}
-						</dd>
-					</dl>
-					<CancellationFlow
-						token={view.token}
-						subscription={view.subscription}
-					/>
-				</>
+				<CancellationFlow
+					token={view.token}
+					subscription={view.subscription}
+				/>
 			)}
 		</main>
 	);

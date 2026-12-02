@@ -1,12 +1,20 @@
 import { createActor } from "xstate";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchOffers, startCancellation } from "../src/api";
+import {
+	acceptOffer,
+	fetchOffers,
+	readSubscription,
+	startCancellation,
+} from "../src/api";
 import { flowMachine } from "../src/machine";
 import type { Subscription } from "../src/api";
 
 vi.mock("../src/api", () => ({
 	startCancellation: vi.fn(),
 	fetchOffers: vi.fn(),
+	acceptOffer: vi.fn(),
+	readSubscription: vi.fn(),
+	confirmCancellation: vi.fn(),
 }));
 
 const subscription: Subscription = {
@@ -79,6 +87,58 @@ describe("flow wrapper machine (D029)", () => {
 		const snapshot = actor.getSnapshot();
 		expect(snapshot.context.selectedOfferId).toBe("offer-discount-m1");
 		expect(snapshot.context.flowState).toBe("offers_presented");
+		actor.stop();
+	});
+
+	it("accept failure rolls back; the SHARED child never left offers_presented", async () => {
+		vi.mocked(startCancellation).mockResolvedValue({ attempt, subscription });
+		vi.mocked(fetchOffers).mockResolvedValue({ offers });
+		vi.mocked(acceptOffer).mockRejectedValue(new Error("request failed (409)"));
+		const actor = startActor();
+		actor.send({ type: "START" });
+		await vi.waitFor(() =>
+			expect(actor.getSnapshot().matches({ active: "selecting" })).toBe(true),
+		);
+
+		actor.send({ type: "SELECT_OFFER", offerId: "offer-discount-m1" });
+		actor.send({ type: "ACCEPT" });
+		// Optimistic projection is UI-only: the shared lifecycle stays server truth.
+		expect(actor.getSnapshot().context.subscription.discount_percent).toBe(20);
+		expect(actor.getSnapshot().context.flowState).toBe("offers_presented");
+
+		await vi.waitFor(() =>
+			expect(actor.getSnapshot().context.error).toBe("request failed (409)"),
+		);
+		const snapshot = actor.getSnapshot();
+		expect(snapshot.matches({ active: "selecting" })).toBe(true);
+		expect(snapshot.context.subscription.discount_percent).toBe(0);
+		expect(snapshot.context.flowState).toBe("offers_presented");
+		// The key survives the failure so a retry replays the same operation.
+		expect(snapshot.context.idempotencyKey).toBeTruthy();
+		actor.stop();
+	});
+
+	it("the SHARED child advances to offer_accepted only after the server confirms", async () => {
+		vi.mocked(startCancellation).mockResolvedValue({ attempt, subscription });
+		vi.mocked(fetchOffers).mockResolvedValue({ offers });
+		vi.mocked(acceptOffer).mockResolvedValue({
+			replayed: false,
+			attempt: { ...attempt, status: "offer_accepted" },
+			outcome: { type: "discount", acceptedAt: "2026-12-02T12:00:00.000Z" },
+		});
+		vi.mocked(readSubscription).mockResolvedValue({ subscription });
+		const actor = startActor();
+		actor.send({ type: "START" });
+		await vi.waitFor(() =>
+			expect(actor.getSnapshot().matches({ active: "selecting" })).toBe(true),
+		);
+
+		actor.send({ type: "SELECT_OFFER", offerId: "offer-discount-m1" });
+		actor.send({ type: "ACCEPT" });
+		await vi.waitFor(() =>
+			expect(actor.getSnapshot().matches({ active: "accepted" })).toBe(true),
+		);
+		expect(actor.getSnapshot().context.flowState).toBe("offer_accepted");
 		actor.stop();
 	});
 

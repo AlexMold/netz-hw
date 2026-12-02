@@ -63,7 +63,7 @@ describe("CancellationFlow (task 12)", () => {
 	it("cancel button shows loading, then the labeled offer list", async () => {
 		renderFlow();
 		fireEvent.click(screen.getByRole("button", { name: "Cancel subscription" }));
-		expect(screen.getByRole("status").textContent).toBe("Loading…");
+		expect(screen.getByRole("status").textContent).toBe("Starting cancellation…");
 
 		await screen.findByLabelText("Pause for 30 days");
 		expect(screen.getByLabelText("Switch to a smaller plan (p-1-basic)")).toBeTruthy();

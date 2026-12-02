@@ -30,6 +30,16 @@ export interface Attempt {
 	status: "started" | "offer_accepted" | "confirmed" | "abandoned";
 }
 
+// Outcome snapshot stored by the server (D020); replayed verbatim on retry.
+export interface AcceptOutcome {
+	type: "pause" | "downgrade" | "discount";
+	acceptedAt: string;
+	pausedUntil?: string;
+	planId?: string;
+	percent?: number;
+	cycles?: number;
+}
+
 // Carries the HTTP status so the UI can distinguish a conflict (409) from a
 // transport failure; messages stay generic, matching the server contract.
 export class ApiError extends Error {
@@ -78,4 +88,31 @@ export function fetchOffers(
 	attemptId: string,
 ): Promise<{ offers: Offer[] }> {
 	return request(token, `/v1/cancellation-attempts/${attemptId}/offers`);
+}
+
+// Idempotency-Key is REQUIRED (D020). The caller generates it once per
+// logical operation and reuses it on retry — never per HTTP attempt.
+export function acceptOffer(
+	token: string,
+	attemptId: string,
+	offerId: string,
+	idempotencyKey: string,
+): Promise<{ replayed: boolean; attempt: Attempt; outcome: AcceptOutcome }> {
+	return request(token, `/v1/cancellation-attempts/${attemptId}/accept`, {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			"Idempotency-Key": idempotencyKey,
+		},
+		body: JSON.stringify({ offerId }),
+	});
+}
+
+export function confirmCancellation(
+	token: string,
+	attemptId: string,
+): Promise<{ attempt: Attempt; subscription: Subscription }> {
+	return request(token, `/v1/cancellation-attempts/${attemptId}/confirm`, {
+		method: "POST",
+	});
 }

@@ -1,4 +1,5 @@
 import { useMachine } from "@xstate/react";
+import type { SnapshotFrom } from "xstate";
 import type { Offer, Subscription } from "./api";
 import { flowMachine } from "./machine";
 
@@ -14,6 +15,25 @@ function offerLabel(offer: Offer): string {
 	}
 }
 
+// One always-mounted polite live region: screen readers announce step changes
+// without the region itself being re-created (task 13, a11y pass in task 14).
+function statusText(state: SnapshotFrom<typeof flowMachine>): string {
+	if (state.matches("starting")) return "Starting cancellation…";
+	if (state.matches({ active: "loadingOffers" })) return "Loading offers…";
+	if (state.matches({ active: "accepting" })) return "Applying your offer…";
+	if (state.matches({ active: "reconciling" }))
+		return "Refreshing your subscription…";
+	if (state.matches({ active: "confirming" }))
+		return "Confirming cancellation…";
+	if (state.matches({ active: "accepted" })) return "Offer applied";
+	if (state.matches({ active: "confirmed" })) return "Subscription cancelled";
+	if (state.matches({ active: "selecting" }))
+		return state.context.offers.length > 0
+			? "Offers available"
+			: "No offers available";
+	return "";
+}
+
 export function CancellationFlow({
 	token,
 	subscription,
@@ -24,62 +44,115 @@ export function CancellationFlow({
 	const [state, send] = useMachine(flowMachine, {
 		input: { token, subscription },
 	});
+	const { context } = state;
+	const selecting = state.matches({ active: "selecting" });
+	const retryableAccept = selecting && context.idempotencyKey !== null;
 
 	return (
-		<section aria-labelledby="cancellation-heading">
-			<h2 id="cancellation-heading">Cancel your subscription</h2>
+		<>
+			{/* Rendered from machine context: optimistic projection first, then the
+			    server reconcile (D030). One source of truth on screen. */}
+			<dl>
+				<dt>Plan</dt>
+				<dd>{context.subscription.plan_id}</dd>
+				<dt>Status</dt>
+				<dd>{context.subscription.status}</dd>
+				<dt>Current period ends</dt>
+				<dd>{context.subscription.current_period_end.slice(0, 10)}</dd>
+				<dt>Discount</dt>
+				<dd>{context.subscription.discount_percent ?? 0}%</dd>
+				<dt>Paused until</dt>
+				<dd>
+					{context.subscription.paused_until?.slice(0, 10) ?? "not paused"}
+				</dd>
+			</dl>
 
-			{state.matches("idle") && (
-				<>
-					<p>
-						Cancelling ends your plan at the current period. Before you
-						confirm, you can pick one of the alternatives below.
-					</p>
-					<button type="button" onClick={() => send({ type: "START" })}>
-						Cancel subscription
-					</button>
-				</>
-			)}
+			<p role="status" aria-live="polite">
+				{statusText(state)}
+			</p>
 
-			{(state.matches("starting") ||
-				state.matches({ active: "loadingOffers" })) && (
-				<p role="status">Loading…</p>
-			)}
+			<section aria-labelledby="cancellation-heading">
+				<h2 id="cancellation-heading">Cancel your subscription</h2>
 
-			{state.matches("error") && (
-				<>
-					<p role="alert">{state.context.error}</p>
+				{state.matches("idle") && (
+					<>
+						<p>
+							Cancelling ends your plan at the current period. Before you
+							confirm, you can pick one of the alternatives below.
+						</p>
+						<button type="button" onClick={() => send({ type: "START" })}>
+							Cancel subscription
+						</button>
+					</>
+				)}
+
+				{context.error !== null && <p role="alert">{context.error}</p>}
+
+				{state.matches("error") && (
 					<button type="button" onClick={() => send({ type: "RETRY" })}>
 						Try again
 					</button>
-				</>
-			)}
+				)}
 
-			{state.matches({ active: "selecting" }) && (
-				<fieldset>
-					<legend>Available offers</legend>
-					{state.context.offers.length === 0 && (
-						<p>No offers are available for this subscription.</p>
-					)}
-					{/* Native radios: arrow-key navigation and labeling come from the
-					    platform, no custom keyboard handler to get wrong. */}
-					{state.context.offers.map((offer) => (
-						<div key={offer.id}>
-							<input
-								type="radio"
-								id={`offer-${offer.id}`}
-								name="offer"
-								value={offer.id}
-								checked={state.context.selectedOfferId === offer.id}
-								onChange={() =>
-									send({ type: "SELECT_OFFER", offerId: offer.id })
-								}
-							/>
-							<label htmlFor={`offer-${offer.id}`}>{offerLabel(offer)}</label>
-						</div>
-					))}
-				</fieldset>
-			)}
-		</section>
+				{selecting && (
+					<>
+						<fieldset>
+							<legend>Available offers</legend>
+							{context.offers.length === 0 && (
+								<p>No offers are available for this subscription.</p>
+							)}
+							{/* Native radios: arrow-key navigation and labeling come from
+							    the platform, no custom keyboard handler to get wrong. */}
+							{context.offers.map((offer) => (
+								<div key={offer.id}>
+									<input
+										type="radio"
+										id={`offer-${offer.id}`}
+										name="offer"
+										value={offer.id}
+										checked={context.selectedOfferId === offer.id}
+										onChange={() =>
+											send({ type: "SELECT_OFFER", offerId: offer.id })
+										}
+									/>
+									<label htmlFor={`offer-${offer.id}`}>
+										{offerLabel(offer)}
+									</label>
+								</div>
+							))}
+						</fieldset>
+						{retryableAccept ? (
+							<button
+								type="button"
+								onClick={() => send({ type: "RETRY_ACCEPT" })}
+							>
+								Try again
+							</button>
+						) : (
+							<button
+								type="button"
+								disabled={context.selectedOfferId === null}
+								onClick={() => send({ type: "ACCEPT" })}
+							>
+								Accept offer
+							</button>
+						)}
+						<button type="button" onClick={() => send({ type: "CONFIRM" })}>
+							Confirm cancellation
+						</button>
+					</>
+				)}
+
+				{state.matches({ active: "accepted" }) && (
+					<button type="button" onClick={() => send({ type: "CONFIRM" })}>
+						Confirm cancellation
+					</button>
+				)}
+
+				{state.matches({ active: "confirmed" }) && (
+					<p>Your subscription is cancelled.</p>
+				)}
+			</section>
+		</>
 	);
 }
