@@ -73,7 +73,7 @@ Done 2026-12-02: chain reproduced on a throwaway Postgres 16 (wrong credential �
 Done 2026-12-02: headers verified by curl on `/`, `/index.html`, the SPA fallback, a hashed asset and `/dev-token.json`; gzip unchanged. E2E asserts the document, asset and dev-token headers from real responses — green. Gates green; demo row reset.
 
 ### 3. SECURITY.md — risk: normal, size: M
-- [ ] Write `SECURITY.md`: the Part 1 bug class and how each instance is
+- [x] Write `SECURITY.md`: the Part 1 bug class and how each instance is
   now structurally impossible (parameterised SQL + allowlist validation;
   repository layer requiring merchantId by type; row-shape validation;
   fail-closed errors), the authz model (JWT iss/aud/lifetime/iat caps,
@@ -85,9 +85,10 @@ Done 2026-12-02: headers verified by curl on `/`, `/index.html`, the SPA fallbac
   OWASP items mapped, not listed abstractly · residuals disclosed
 - Verify: claim tracing (grep each cited path/test) · privacy scan
 - Depends: 2 · Files: `SECURITY.md`
+Done 2026-12-02: bug-class table cites code + tests (all verified to exist, including the exact test names); no dynamic SQL in src/ (checked); authz contract, secrets, OWASP A01–A10 mapped to concrete posture, residuals disclosed. ".env never committed" verified against full history: only .env.example was ever added, values are dev placeholders. Dev compose credentials disclosed as loopback-bound dev-only.
 
 ### 4. PERF.md — risk: normal, size: S
-- [ ] Write `PERF.md`: the CWV reading for the cancellation page (citing
+- [x] Write `PERF.md`: the CWV reading for the cancellation page (citing
   `docs/cwv-measurement.md` with tool/version/method and the D036
   limitation carried forward), bundle discipline (what is in the bundle,
   what was kept out, gzip, no images/font downloads, content hashes), and
@@ -97,6 +98,7 @@ Done 2026-12-02: headers verified by curl on `/`, `/index.html`, the SPA fallbac
   caching decision with a why · limitation not dropped
 - Verify: claim tracing · privacy scan
 - Depends: 2 · Files: `PERF.md`
+Done 2026-12-02: LCP table, tool/version/profile and transfer figures copied from docs/cwv-measurement.md (both Lighthouse and curl numbers); D036 limitation carried forward verbatim in substance; bundle discipline lists the four runtime deps; the caching decision states policy, why, evidence and tradeoff.
 
 ### Checkpoint after tasks 2–4
 - [ ] gates green · cache headers verified · SECURITY/PERF reviewed by the
