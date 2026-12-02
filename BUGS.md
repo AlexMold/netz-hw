@@ -87,7 +87,8 @@ handler's problems are not limited to the obvious ones.
   row fails closed: generic 500, validation issues logged as path+code
   only, never row values.
 - **Pinned by:** four malformed-row tests (wrong type, float `total_cents`,
-  unknown status, empty id), each asserting no data leaks.
+  unknown status, empty id). The first three assert the generic body and no
+  data leakage; the empty-id test asserts the fail-closed 500.
 
 ## Verification summary
 

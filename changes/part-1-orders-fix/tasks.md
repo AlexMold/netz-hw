@@ -78,6 +78,11 @@ Recheck cycle 3: DEGRADE — R2 closed, all mutations verified (fallback removal
 ### 8. BUGS.md + README run section — risk: normal, size: S
 - [ ] Write `BUGS.md` (per defect: what it was / what it caused / the fix — including unvalidated input types, unhandled query rejection, and unvalidated DB output) and `README.md` (run commands: `docker compose up --build` as the one-command path, `npm ci` for reproducibility, `cp .env.example .env` for the local dev path; documented assumptions: status enum, init.sql, auth model; Key Decisions section started). Security carry (task-5 F4): warn that compose/.env.example JWT_SECRET is a dev placeholder and must be replaced in any real deployment; note that a stale local .env with a <32-char secret now fails fast at import (re-copy from .env.example).
 Acceptance: every fixed defect class documented with cause and fix · run commands work from a clean clone · English only, no brief text or private paths · Verify: manual review + clean-clone smoke · Depends: 7 · Files: `BUGS.md`, `README.md`
+Review 2026-12-02: BLOCK C2-6 — BUGS.md claimed all four malformed-row tests assert no-leak; the empty-id test asserts status only. Optional wording: premature "every task reviewed", ADRs listed before existence, scripts/ omitted, parse-cost attribution, concurrency-simulation claim, superseded D012 citation. Remediation: Fix C2 (cycle 1) below.
+
+### Fix C2 (cycle 1) — task 8 review blocker — risk: normal, size: S
+- [ ] Doc-side corrections only: BUGS.md no-leak claim narrowed to the three tests that assert it; README Status reworded (gate-before-done process statement), layout adds scripts/ and marks ADRs as landing at converge, parse-cost tradeoff cites whole-request numbers honestly, concurrency simulation stated as planned-not-performed, D012 citation replaced with D015.
+Acceptance: every doc claim matches the tree and the recorded evidence · gates stay green · Verify: one-row C2-6 recheck + gates · Depends: 8 · Files: `BUGS.md`, `README.md`
 
 ## Testing Strategy
 

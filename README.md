@@ -84,7 +84,7 @@ Full ledger: [docs/decision-log.md](docs/decision-log.md).
    iss/aud and a max token lifetime are deferred to the Part 2 auth
    amendment (recorded, not silent).
 2. **Tenant scoping as a structural layer, not route discipline** (D003,
-   D012). Every query goes through a repository that requires `merchantId`
+   D015). Every query goes through a repository that requires `merchantId`
    by type AND a runtime guard; the dependency rule points inward (domain
    knows nothing about express/pg). Tradeoff: more layers than a minimal
    patch — bought deliberately, because the original bug class (missing
@@ -92,8 +92,10 @@ Full ledger: [docs/decision-log.md](docs/decision-log.md).
 3. **Validate both boundaries, fail closed** (D004, D007). zod at the
    request edge (allowlist) and at the response edge (row shape); a
    malformed row is a 500, never partial data. Tradeoff: a parse cost per
-   request (measured sub-ms, see tasks.md Evidence) and an extra
-   dependency; schema drift surfaces as an error instead of silent garbage.
+   request (the recorded probe measures the whole request: p50 0.84 ms /
+   p95 1.36 ms; the parse share is not isolated — see tasks.md Evidence)
+   and an extra dependency; schema drift surfaces as an error instead of
+   silent garbage.
 4. **One-command isolated startup via docker compose** (D014). The
    reviewer path needs only Docker; the runtime image is prod-deps-only,
    non-root, NODE_ENV=production. Tradeoff: image build time on first
@@ -112,8 +114,10 @@ Full ledger: [docs/decision-log.md](docs/decision-log.md).
   orders table (the provided columns) plus a merchant-first index and
   two-merchant seed. The real pre-feature schema and the live
   expand/contract migration arrive in Part 2. The "table is in use"
-  premise is constructed: seed data + simulated concurrent requests —
-  the premise is separated from performed work.
+  premise is constructed: seed data stands in for live traffic; the
+  concurrent-request simulation is planned for the Part 2 migration demo
+  and has not been performed yet. Premise and performed work are kept
+  separate.
 - **Dev placeholder secrets.** `JWT_SECRET` in compose/.env.example is a
   documented placeholder, not a secret. Any real deployment MUST replace
   it; the minter refuses to run under NODE_ENV=production.
@@ -134,6 +138,7 @@ src/
   routes/        HTTP handlers (orders)
   middleware/    requireAuth (JWT), app error handling in app.ts
   repositories/  scope-enforcing data access
+  scripts/       dev-only token minter
   validation.ts  zod boundary schemas
   db.ts          shared pg pool
   app.ts         app factory (healthz, json, router, error handler)
@@ -142,11 +147,11 @@ tests/           Vitest + supertest (50 tests)
 db/init.sql      dev schema stand-in + seed
 specs/           living specs (merged at converge)
 changes/         plan-first artifacts + review reports
-docs/            decision log, ADRs
+docs/            decision log (ADRs land at converge)
 ```
 
 ## Status
 
-Part 1 complete: tasks 1–8 of `changes/part-1-orders-fix/`, every task
-reviewed in fresh contexts (reports in `changes/part-1-orders-fix/reviews/`),
-remediation cycles recorded honestly. Parts 2–6 in progress.
+Part 1: tasks 1–8 implemented; every task passes a fresh-context review
+gate before it is marked done (reports and remediation cycles in
+`changes/part-1-orders-fix/reviews/`). Parts 2–6 in progress.
