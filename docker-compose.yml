@@ -12,8 +12,6 @@ services:
       - "127.0.0.1:5432:5432" # loopback only: dev creds must not face the network
     volumes:
       - pgdata:/var/lib/postgresql/data
-      # init.sql runs only on an EMPTY data dir; re-seed with `docker compose down -v`.
-      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d zenith"]
       interval: 5s
@@ -22,6 +20,9 @@ services:
 
   api:
     build: .
+    # Dev stack convenience: migrate + idempotent seed on start, then serve.
+    # Production would run migrations as a separate deploy step, never auto-seed.
+    command: ["sh", "-c", "node dist/scripts/migrate.js && node dist/scripts/seed.js && node dist/src/server.js"]
     environment:
       DATABASE_URL: postgres://postgres:postgres@db:5432/zenith
       JWT_SECRET: dev-only-placeholder-secret-change-me
