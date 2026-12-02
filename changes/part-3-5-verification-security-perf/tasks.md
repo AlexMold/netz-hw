@@ -105,7 +105,7 @@ Done 2026-12-02: LCP table, tool/version/profile and transfer figures copied fro
   human
 
 ### 5. VERIFICATION.md — risk: normal, size: M
-- [ ] Write `VERIFICATION.md` featuring the accept-offer idempotency path
+- [x] Write `VERIFICATION.md` featuring the accept-offer idempotency path
   (D038): what the agent produced (the first accept implementation and its
   tests), what was rejected/rewritten and why (the pre-lock status
   decision; the mocked unique-violation race test that never exercised the
@@ -113,7 +113,7 @@ Done 2026-12-02: LCP table, tool/version/profile and transfer figures copied fro
   and how correctness was proven before committing (guard tests, live
   concurrent same-key probes with recorded counts, fresh-context review
   rechecks, gates).
-- [ ] Cross-check the brief's required coverage and name the files:
+- [x] Cross-check the brief's required coverage and name the files:
   eligibility unit tests, idempotency unit tests, the
   start → accept discount → confirm E2E. Record any gap under
   `## Discovered Tasks` instead of silently adding tests.
@@ -122,9 +122,10 @@ Done 2026-12-02: LCP table, tool/version/profile and transfer figures copied fro
   coverage cross-checked · no harness metadata, no recording references
 - Verify: run the named tests · privacy scan · human review
 - Depends: 3, 4 · Files: `VERIFICATION.md`
+Done 2026-12-02: three rewrites named with their commits (3414315, 3280875, 6d32e4d — all verified to exist), five guard-test names verified verbatim in tests/accept-offer.test.ts, probe results cited from the archived tasks file. Coverage cross-check: 8 eligibility + 21 idempotency + 12 service tests re-run green (41), E2E named. The 23505-branch live-probe limit is recorded, not hidden. No harness metadata, no recording references.
 
 ### 6. Optional Q3/Q5/Q6 — risk: normal, size: S
-- [ ] Write `docs/technical-questions.md`:
+- [x] Write `docs/technical-questions.md`:
   - **Q3**: the shipped `orders_merchant_status_idx (merchant_id, status)`,
     why that column order (equality tenant predicate first, then the
     status filter; tenant selectivity and scope), and a real `EXPLAIN`
@@ -141,6 +142,7 @@ Done 2026-12-02: LCP table, tool/version/profile and transfer figures copied fro
   recorded · anything unshipped labeled "would ship next"
 - Verify: run the EXPLAIN · claim tracing · privacy scan
 - Depends: 5 · Files: `docs/technical-questions.md`
+Done 2026-12-02: Q3 carries four real EXPLAIN ANALYZE plans at 200k rows (inserts + trial index inside a rolled-back transaction; demo data verified back to 3 orders). Finding: ORDER BY id LIMIT 100 makes the planner prefer orders_pkey for dense predicates, and a selective predicate with a bad estimate walked 200,002 rows in 15.3 ms; (merchant_id, status, id) removes both the sort and the filter. Q5/Q6 cite shipped code, tests and ADRs; unshipped items labeled.
 
 ### Checkpoint after tasks 5–6
 - [ ] gates green · VERIFICATION and the answers reviewed by the human
@@ -159,8 +161,16 @@ Done 2026-12-02: LCP table, tool/version/profile and transfer figures copied fro
 
 ## Discovered Tasks
 
-(none yet — gaps found during execution are recorded here and need
-explicit approval before any work)
+- [ ] **Index `(merchant_id, status, id)` as migration 005** (found in task 6,
+  measured). The shipped `(merchant_id, status)` index does not serve the
+  shipped `ORDER BY id LIMIT 100` query at scale: the planner prefers the
+  primary key, and a selective predicate with a poor estimate degraded to a
+  200k-row index walk (15.3 ms). Adding `id` third removes the sort and the
+  filter in both measured cases. Would ship as `005_orders_index.sql`
+  (drop + create CONCURRENTLY, or create-then-drop), with the EXPLAIN
+  evidence recorded in docs/technical-questions.md and a repo test pinning
+  the index definition. **Needs explicit approval** — schema change outside
+  the approved docs+cache scope.
 
 ## Converge
 
