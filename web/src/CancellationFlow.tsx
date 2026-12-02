@@ -1,4 +1,5 @@
 import { useMachine } from "@xstate/react";
+import { useEffect, useRef } from "react";
 import type { SnapshotFrom } from "xstate";
 import type { Offer, Subscription } from "./api";
 import { flowMachine } from "./machine";
@@ -48,6 +49,40 @@ export function CancellationFlow({
 	const selecting = state.matches({ active: "selecting" });
 	const retryableAccept = selecting && context.idempotencyKey !== null;
 
+	// Focus management (task 14): land on the actionable control of the new
+	// step, once per step change — never while the user is picking an offer.
+	const step = state.matches("idle")
+		? "idle"
+		: state.matches("error")
+			? "error"
+			: selecting
+				? "selecting"
+				: state.matches({ active: "accepted" })
+					? "accepted"
+					: state.matches({ active: "confirmed" })
+						? "confirmed"
+						: "busy";
+	const firstOfferRef = useRef<HTMLInputElement>(null);
+	const retryRef = useRef<HTMLButtonElement>(null);
+	const confirmRef = useRef<HTMLButtonElement>(null);
+	const finalRef = useRef<HTMLParagraphElement>(null);
+	const previousStep = useRef(step);
+
+	useEffect(() => {
+		if (previousStep.current === step) return;
+		previousStep.current = step;
+		if (step === "selecting") {
+			// A failed accept lands on its retry, a fresh list on the first offer.
+			(context.idempotencyKey !== null ? retryRef : firstOfferRef).current?.focus();
+		} else if (step === "accepted") {
+			confirmRef.current?.focus();
+		} else if (step === "confirmed") {
+			finalRef.current?.focus();
+		} else if (step === "error") {
+			retryRef.current?.focus();
+		}
+	}, [step, context.idempotencyKey]);
+
 	return (
 		<>
 			{/* Rendered from machine context: optimistic projection first, then the
@@ -89,7 +124,11 @@ export function CancellationFlow({
 				{context.error !== null && <p role="alert">{context.error}</p>}
 
 				{state.matches("error") && (
-					<button type="button" onClick={() => send({ type: "RETRY" })}>
+					<button
+						type="button"
+						ref={retryRef}
+						onClick={() => send({ type: "RETRY" })}
+					>
 						Try again
 					</button>
 				)}
@@ -103,10 +142,11 @@ export function CancellationFlow({
 							)}
 							{/* Native radios: arrow-key navigation and labeling come from
 							    the platform, no custom keyboard handler to get wrong. */}
-							{context.offers.map((offer) => (
+							{context.offers.map((offer, index) => (
 								<div key={offer.id}>
 									<input
 										type="radio"
+										ref={index === 0 ? firstOfferRef : undefined}
 										id={`offer-${offer.id}`}
 										name="offer"
 										value={offer.id}
@@ -124,6 +164,7 @@ export function CancellationFlow({
 						{retryableAccept ? (
 							<button
 								type="button"
+								ref={retryRef}
 								onClick={() => send({ type: "RETRY_ACCEPT" })}
 							>
 								Try again
@@ -144,13 +185,19 @@ export function CancellationFlow({
 				)}
 
 				{state.matches({ active: "accepted" }) && (
-					<button type="button" onClick={() => send({ type: "CONFIRM" })}>
+					<button
+						type="button"
+						ref={confirmRef}
+						onClick={() => send({ type: "CONFIRM" })}
+					>
 						Confirm cancellation
 					</button>
 				)}
 
 				{state.matches({ active: "confirmed" }) && (
-					<p>Your subscription is cancelled.</p>
+					<p ref={finalRef} tabIndex={-1}>
+						Your subscription is cancelled.
+					</p>
 				)}
 			</section>
 		</>

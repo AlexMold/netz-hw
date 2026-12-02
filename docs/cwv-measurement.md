@@ -1,0 +1,119 @@
+# Core Web Vital — LCP (Lighthouse lab)
+
+One Core Web Vital measured on the cancellation page, as the change
+requires. **Lab-only, measured locally.** There is no field data for this
+demo (no CrUX entry, no RUM): the number below is a Lighthouse lab run
+against the loopback compose stack, not a production user metric. That
+limit is stated here, not hidden.
+
+## What was measured
+
+- Page: `/` of the `web` service — the cancellation page in its initial
+  (idle) step: subscription summary plus the cancel entry point.
+- Vital: **Largest Contentful Paint (LCP)**.
+- LCP element: text — the idle-step paragraph inside the cancellation
+  section (`div#root > main > section > p`). No images, no web fonts.
+- Stack: `docker compose up --build -d` (db + api + web), all on one host,
+  loopback ports. No competing load was applied deliberately; the host was
+  not otherwise quiesced, which is a lab limitation.
+
+## Conditions triple
+
+**Tool / version**
+
+- Lighthouse **13.6.0**, CLI via `npx -y lighthouse@13.6.0` (no repository
+  dependency — D031).
+- Browser: **Google Chrome 158.0.8127.89**, headless
+  (`--headless=new`), reported by Lighthouse as
+  `HeadlessChrome/158.0.0.0`.
+- Categories: `performance,accessibility`. Channel: `cli`.
+
+**Device / network profile** (Lighthouse default mobile preset)
+
+- Form factor: `mobile`; screen emulation 412 × 823 CSS px, DPR 1.75
+  (Moto G Power (2022) class; network UA `Android 11; moto g power (2022)`).
+- Throttling method: `simulate` (a model, not a shaped network).
+- Simulated network: RTT 150 ms, request latency 562.5 ms, throughput
+  1638.4 kbps (download 1474.56 kbps, upload 675 kbps).
+- CPU slowdown multiplier: 4×. Host benchmark index: 4193.5.
+
+**Window**
+
+- 3 consecutive runs per build, 2026-12-02, 13:13:47–13:16:02 UTC.
+- Median reported; every run's `fetchTime` and LCP listed below.
+- Two builds measured: before and after enabling gzip in `web/nginx.conf`.
+
+## Numbers
+
+| Build | LCP per run (ms) | **Median LCP** | Perf score | A11y score |
+|---|---|---|---|---|
+| bundle served uncompressed | 2702 / 2706 / 2706 | **2706 ms (2.71 s)** | 0.96 | 1.00 |
+| bundle gzipped (shipped) | 1804 / 1806 / 1807 | **1806 ms (1.81 s)** | 1.00 | 1.00 |
+
+Run timestamps (UTC) and supporting vitals:
+
+| # | fetchTime | LCP (ms) | FCP (ms) | CLS | TBT (ms) |
+|---|---|---|---|---|---|
+| 1 | 13:13:47.929 | 2702 | 752 | 0 | 0 |
+| 2 | 13:14:32.893 | 2706 | 754 | 0 | 0 |
+| 3 | 13:14:42.899 | 2706 | 754 | 0 | 0 |
+| 4 | 13:15:42.510 | 1804 | 752 | 0 | 0 |
+| 5 | 13:15:52.501 | 1806 | 754 | 0 | 0 |
+| 6 | 13:16:02.514 | 1807 | 755 | 0 | 0 |
+
+Shipped median LCP **1806 ms** is inside the "good" band (≤ 2500 ms) for
+the lab profile used. CLS 0 and TBT 0 in every run.
+
+## What the measurement changed
+
+The first three runs exposed a real defect in the web serving config: the
+JS bundle was transferred **uncompressed** (271,550 B). Enabling nginx
+`gzip` for text assets cut the transfer to 99,357 B and the median LCP
+from 2706 ms to 1806 ms (**−900 ms, −33%**); the performance score went
+0.96 → 1.00. This is a measured before/after on the same profile and
+window, not an estimate. The fix is four lines in `web/nginx.conf`.
+
+## Accessibility audit (same tool)
+
+Lighthouse's accessibility category runs **axe-core**. Score **1.00** in
+all six runs, **zero failing audits** — no critical violations.
+
+Keyboard-only path verified in a real browser (Tab / Enter / ArrowDown,
+no mouse): focus lands on the first offer after start, on **Confirm
+cancellation** after a successful accept, and on the final cancellation
+message after confirm; a failed accept lands on its retry control. One
+always-mounted `role="status"` (`aria-live="polite"`) region announces each
+step; errors render in `role="alert"`. Offer selection is a native radio
+group in a labeled `fieldset`, so arrow-key navigation comes from the
+platform. Text colors are checked against white for WCAG AA contrast —
+computed ratios: body text 17.40:1, muted status text 7.00:1, error text
+9.28:1, button text on its surface 15.96:1, border 4.54:1
+(`web/src/index.css` records them).
+
+## Reproduce
+
+```bash
+docker compose up --build -d
+# CHROME_PATH must point at a Chrome/Chromium binary on the host.
+CHROME_PATH=<chrome-binary> npx -y lighthouse@13.6.0 http://127.0.0.1:8081/ \
+  --only-categories=performance,accessibility \
+  --output=json --output-path=lighthouse.json --quiet \
+  --chrome-flags="--headless=new --no-first-run --user-data-dir=<tmp-profile>"
+```
+
+Read `audits["largest-contentful-paint"].numericValue` (milliseconds) and
+`categories.accessibility.score`. Run it three times and take the median.
+Raw JSON reports are not committed: they embed host-specific paths.
+
+## Limits — what we would ship next
+
+- **Lab-only.** One device profile, simulated throttling, loopback server,
+  no field variance. Production would collect RUM (`web-vitals`) and watch
+  CrUX; INP in particular cannot be honestly measured in this lab pass.
+- The dev-token bootstrap (D028) adds a serial round trip
+  (`/dev-token.json` → subscription read) before content renders. A real
+  session plus a preload or server-rendered summary would remove it.
+- Compression is gzip at the nginx default level; Brotli or a higher
+  `gzip_comp_level` would shave the bundle further (not measured here).
+- The bundle is a single chunk (React + XState). Route-level splitting is
+  not earned at this size; revisit if the app grows.
