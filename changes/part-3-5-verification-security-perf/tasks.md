@@ -17,7 +17,7 @@ found — that becomes a Discovered Task, not silent work.
 ---
 
 ### 1. Part 3 — pipeline debug write-up — risk: normal, size: S
-- [ ] Write `docs/pipeline-debug.md`:
+- [x] Write `docs/pipeline-debug.md`:
   - the three given error blocks quoted as given (migrate credential
     rejection, integration missing relation, typecheck TS2345);
   - exactly two independent root causes: (a) the database credential the
@@ -48,6 +48,7 @@ found — that becomes a Discovered Task, not silent work.
   the relation → the integration-style query succeeds), record the observed
   output in the doc; parse the fragment with a YAML parser; privacy scan
 - Depends: — · Files: `docs/pipeline-debug.md`
+Done 2026-12-02: chain reproduced on a throwaway Postgres 16 (wrong credential → auth failure; relation absent; credential-only fix → 4 migrations applied; the same query succeeds with no test change), container removed. Fragment parses as YAML; run order ci → typecheck → db:migrate → test:integration; one secret feeds both the service and DATABASE_URL. No CI file added (D037). Gates green.
 
 ### Checkpoint after task 1
 - [ ] gates green · the analysis reviewed by the human (root-cause split
