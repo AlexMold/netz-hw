@@ -33,7 +33,7 @@ Acceptance: from a clean checkout `docker compose up --build` starts db + api wi
 Review 2026-12-02: DEGRADE — all required rows green, live-verified (`reviews/task-4-adversarial.md`). Optional F1–F3 addressed in the hardening follow-up (USER node, api healthcheck + restart policy, *.md out of build context; re-verified: healthy, whoami=node, 200). F4 recorded: per-task human approval lives at the checkpoints (D002), plan approved via plannotator pn-6801be. F5 floating node:22-alpine tag accepted for the assessment (lockfile pins deps; digest pinning is a production hardening step).
 
 ### Checkpoint after tasks 1–4
-- [ ] gates green · first commit is the untouched snippet · one-command startup works end-to-end · human review before continuing
+- [x] gates green · first commit is the untouched snippet · one-command startup works end-to-end · human review before continuing — approved by the user in conversation 2026-12-02 ("давай" after the checkpoint summary)
 
 ### 5. JWT auth middleware (subscriber-scoped, extensible) — risk: high, size: M
 - [x] Add `src/middleware/auth.ts` (jose HS256 verify of `Authorization: Bearer`; required `merchantId` claim; optional `subscriberId`; sets `req.auth`; 401 on any failure), dev-only `src/scripts/mint-token.ts`, and unit tests. Env bootstrap already landed in Fix C4; cover the unset-DATABASE_URL branch here (review F2 carry). Review carries: drop `--passWithNoTests` from the test script (O2), extend biome lint glob to config files (O4), add a 415 guard test (O1).
@@ -73,7 +73,7 @@ Note: cycle 3/3 — if the recheck blocks again, stop and hand to the user per t
 Recheck cycle 3: DEGRADE — R2 closed, all mutations verified (fallback removal, log revert, .int() removal each fail a test), 50/50 gates. Task 7 final: DEGRADE (webperf PASS, code-reviewer PASS recheck, security DEGRADE, test-engineer DEGRADE recheck). Reports: `reviews/task-7-*.md`. Record carries to task 8: app-handler log sanitization unpinned; request.aborted map entry is cosmetic (the 4xx fallback already answers 400) and unpinned.
 
 ### Checkpoint after tasks 5–7
-- [ ] gates green · end-to-end against Docker Postgres: minted token → scoped orders; injected status → 400 · human review before continuing
+- [x] gates green · end-to-end against Docker Postgres: minted token → scoped orders; injected status → 400 · human review before continuing — approved by the user in conversation 2026-12-02 ("yes" after the checkpoint summary)
 
 ### 8. BUGS.md + README run section — risk: normal, size: S
 - [x] Write `BUGS.md` (per defect: what it was / what it caused / the fix — including unvalidated input types, unhandled query rejection, and unvalidated DB output) and `README.md` (run commands: `docker compose up --build` as the one-command path, `npm ci` for reproducibility, `cp .env.example .env` for the local dev path; documented assumptions: status enum, init.sql, auth model; Key Decisions section started). Security carry (task-5 F4): warn that compose/.env.example JWT_SECRET is a dev placeholder and must be replaced in any real deployment; note that a stale local .env with a <32-char secret now fails fast at import (re-copy from .env.example).
@@ -84,6 +84,10 @@ Review 2026-12-02: BLOCK C2-6 — BUGS.md claimed all four malformed-row tests a
 - [x] Doc-side corrections only: BUGS.md no-leak claim narrowed to the three tests that assert it; README Status reworded (gate-before-done process statement), layout adds scripts/ and marks ADRs as landing at converge, parse-cost tradeoff cites whole-request numbers honestly, concurrency simulation stated as planned-not-performed, D012 citation replaced with D015.
 Acceptance: every doc claim matches the tree and the recorded evidence · gates stay green · Verify: one-row C2-6 recheck + gates · Depends: 8 · Files: `BUGS.md`, `README.md`
 Recheck cycle 1: PASS — C2-6 and all wording rows verified against the tree; gates 50/50. Task 8 final: PASS after remediation. Reports: `reviews/task-8-adversarial.md`, `reviews/task-8-fix-c2-recheck.md`. All Part 1 tasks [x]; proceeding to Phase 7 converge (ship fan-out, spec merge, archive).
+
+### Fix C4 (ship cycle 1) — ship-gate blocker: idle pool error kills the process — risk: normal, size: S
+- [ ] Add `pool.on("error")` listener in src/db.ts (message-only log, keep serving) + regression test emitting the event (tests/db.test.ts). Batched record fixes from the ship code review: README log-hygiene claim narrowed (O1) + pool-max ceiling documented (webperf note); D017 extends the error contract (O2); checkpoint approvals recorded (O3, user-approved in conversation); tenant-auth delta amended to describe shipped auth: exp required, secret ≥32, trimmed ids, case-insensitive Bearer (O4).
+Acceptance: emitting a pool 'error' event logs and does not throw (test fails without the listener) · delta matches shipped behavior · gates green · Verify: `npm test && gates` · Depends: 8 · Files: `src/db.ts`, `tests/db.test.ts`, `README.md`, `docs/decision-log.md`, `changes/part-1-orders-fix/tasks.md`, `changes/part-1-orders-fix/specs/tenant-auth/spec.md`
 
 ## Testing Strategy
 

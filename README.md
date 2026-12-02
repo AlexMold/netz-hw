@@ -67,8 +67,9 @@ re-copy from `.env.example`.
 
 Errors are generic by design: 400 invalid status / malformed body,
 401 missing or invalid token, 413 oversized body, 415 unsupported
-media type / content encoding, 500 internal error. No stack traces,
-SQL, or row values ever reach the client or the logs.
+media type / content encoding, 500 internal error. Error responses never
+carry stack traces, SQL, or row values; logs are message-only by design
+(a driver message can still embed a SQL fragment — recorded limitation).
 
 The JWT carries a required `merchantId` claim and an optional
 `subscriberId` claim (headroom for the Part 2 subscriber flow). Scope is
@@ -125,6 +126,9 @@ Full ledger: [docs/decision-log.md](docs/decision-log.md).
   Part 2 decision, not an oversight.
 - **`/healthz` is liveness only.** Readiness (DB reachability) is a
   separate Part 2 decision.
+- **Connection pool ceiling.** The pg pool runs with the driver default
+  (max 10 connections); a concurrency ceiling, not a tuned value — load
+  testing arrives with Part 2.
 
 What we would ship next: real migrations, pagination + stable ordering,
 a readiness probe, secret rotation (kid/JWKS), iss/aud + max token
