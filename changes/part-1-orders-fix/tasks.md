@@ -8,34 +8,39 @@ Acceptance: `git show --stat HEAD` lists only `src/routes/orders.ts` · code mat
 Review 2026-12-02: DEGRADE — F1/F2 record-only, wording amended above; commit d78eb51 unchanged. Report: `reviews/task-1-adversarial.md`.
 
 ### 2. Tooling scaffold + db pool — risk: normal, size: M
-- [ ] Add `package.json` (npm scripts: dev/build/typecheck/lint/test), strict `tsconfig.json`, Biome via script defaults, `.env.example` (DATABASE_URL, JWT_SECRET placeholders), `.gitignore` additions (coverage, tsbuildinfo), and `src/db.ts` (pg pool from env). Stage the already-written `AGENTS.md`, `CONTEXT.md` (glossary), and plan artifacts (`changes/`, `docs/decision-log.md`, review report) in this commit.
-Acceptance: `npm install` succeeds · typecheck + lint + test gates green (vitest `--passWithNoTests` until task 4) · no real secrets anywhere, placeholders only · Verify: `npm install && npm run typecheck && npm run lint && npm test` · Depends: 1 · Files: `package.json`, `tsconfig.json`, `.env.example`, `.gitignore`, `src/db.ts`
+- [x] Add `package.json` (npm scripts: dev/build/typecheck/lint/test), strict `tsconfig.json`, Biome via script defaults, `.env.example` (DATABASE_URL, JWT_SECRET placeholders), `.gitignore` additions (coverage, tsbuildinfo), and `src/db.ts` (pg pool from env). Stage the already-written `AGENTS.md`, `CONTEXT.md` (glossary), and plan artifacts (`changes/`, `docs/decision-log.md`, review report) in this commit.
+Acceptance: `npm install` succeeds · typecheck + lint + test gates green (vitest `--passWithNoTests` until task 5) · no real secrets anywhere, placeholders only · Verify: `npm install && npm run typecheck && npm run lint && npm test` · Depends: 1 · Files: `package.json`, `package-lock.json`, `tsconfig.json`, `.env.example`, `.gitignore`, `src/db.ts`, `tests/.gitkeep`
+Review 2026-12-02: DEGRADE — F1–F7 record-only (`reviews/task-2-adversarial.md`). Carries: F1 db.ts comment wording + package.json formatting → task 4 commit; F2 test env bootstrap + unset-DATABASE_URL test → task 5; F4 single tsconfig kept (dist gitignored, never shipped — rationale recorded); F5 `npm ci` in README → task 8; F6 express is brief-mandated, D005 covers choice libraries only.
 
 ### 3. Local Postgres + server skeleton — risk: normal, size: M
-- [ ] Add `docker-compose.yml` (postgres:16), `db/init.sql` (orders table with the provided columns, documented assumption), `src/app.ts` (express + orders router mounted at /v1), `src/server.ts` (listen).
-Acceptance: `docker compose up -d` creates the orders table · `npm run dev` serves and `GET /v1/orders?status=paid` returns HTTP 200 (buggy payload expected until task 6) · gates green · Verify: `npm run typecheck && npm run lint && npm test && npm run build` + manual curl · Depends: 2 · Files: `docker-compose.yml`, `db/init.sql`, `src/app.ts`, `src/server.ts`
+- [ ] Add `docker-compose.yml` (postgres:16 service, healthcheck, init mount), `db/init.sql` (orders table with the provided columns + seed rows for two merchants, documented assumption), `src/app.ts` (express app factory + orders router mounted at /v1), `src/server.ts` (listen).
+Acceptance: `docker compose up -d` creates and seeds the orders table · `npm run dev` serves and `GET /v1/orders?status=paid` returns HTTP 200 (buggy payload expected until task 7) · gates green · Verify: `npm run typecheck && npm run lint && npm test && npm run build` + manual curl · Depends: 2 · Files: `docker-compose.yml`, `db/init.sql`, `src/app.ts`, `src/server.ts`
 
-### Checkpoint after tasks 1–3
-- [ ] gates green · first commit is the untouched snippet · server + DB run locally · human review before continuing
+### 4. Containerize: one-command isolated startup (D014) — risk: normal, size: M
+- [ ] Add multi-stage `Dockerfile` (node:22-alpine, npm ci, build, run dist/src/server.js) and `.dockerignore`; extend `docker-compose.yml` with the api service (depends_on db healthy, port 3000, dev-placeholder env). Carry-overs: format `package.json` (npm left it single-line) and fix `src/db.ts` comment wording (review F1: "must go through", not "goes through").
+Acceptance: from a clean checkout `docker compose up --build` starts db + api with no host node/npm · `GET localhost:3000/v1/orders?status=paid` returns 200 with seeded rows · gates green · Verify: `docker compose up --build -d` + curl + gates · Depends: 3 · Files: `Dockerfile`, `.dockerignore`, `docker-compose.yml`, `package.json` (format), `src/db.ts` (comment)
 
-### 4. JWT auth middleware (subscriber-scoped, extensible) — risk: high, size: M
-- [ ] Add `src/middleware/auth.ts` (jose HS256 verify of `Authorization: Bearer`; required `merchantId` claim; optional `subscriberId`; sets `req.auth`; 401 on any failure), dev-only `src/scripts/mint-token.ts`, and unit tests.
-Acceptance: valid token → `req.auth = { merchantId, subscriberId? }` · missing header / bad signature / expired / missing merchantId claim → 401 (each covered by a test) · gates green · Verify: `npm test -- auth && npm run typecheck && npm run lint` · Depends: 3 · Files: `src/middleware/auth.ts`, `src/scripts/mint-token.ts`, `tests/auth.test.ts`
+### Checkpoint after tasks 1–4
+- [ ] gates green · first commit is the untouched snippet · one-command startup works end-to-end · human review before continuing
 
-### 5. Scope-enforcing orders repository — risk: high, size: S
+### 5. JWT auth middleware (subscriber-scoped, extensible) — risk: high, size: M
+- [ ] Add `src/middleware/auth.ts` (jose HS256 verify of `Authorization: Bearer`; required `merchantId` claim; optional `subscriberId`; sets `req.auth`; 401 on any failure), dev-only `src/scripts/mint-token.ts`, and unit tests. Test env bootstrap (review F2): `vitest.config.ts` + `tests/setup.ts` setting DATABASE_URL/JWT_SECRET before imports (db.ts throws at import otherwise); cover the unset-DATABASE_URL branch.
+Acceptance: valid token → `req.auth = { merchantId, subscriberId? }` · missing header / bad signature / expired / missing merchantId claim → 401 (each covered by a test) · gates green · Verify: `npm test -- auth && npm run typecheck && npm run lint` · Depends: 4 · Files: `src/middleware/auth.ts`, `src/scripts/mint-token.ts`, `tests/auth.test.ts`, `vitest.config.ts`, `tests/setup.ts`
+
+### 6. Scope-enforcing orders repository — risk: high, size: S
 - [ ] Add `src/repositories/orders.ts`: `listOrders(scope: { merchantId: string }, status)` — merchantId required by type plus a runtime guard; parameterized SQL only; unit tests with a mocked pool.
-Acceptance: every query binds merchant_id as a parameter (test asserts SQL text + values) · calling without merchantId is a type error and the runtime guard throws · gates green · Verify: `npm test -- orders-repo && npm run typecheck && npm run lint` · Depends: 3 · Files: `src/repositories/orders.ts`, `tests/orders-repo.test.ts`
+Acceptance: every query binds merchant_id as a parameter (test asserts SQL text + values) · calling without merchantId is a type error and the runtime guard throws · gates green · Verify: `npm test -- orders-repo && npm run typecheck && npm run lint` · Depends: 4 · Files: `src/repositories/orders.ts`, `tests/orders-repo.test.ts`
 
-### 6. Fixed GET /v1/orders route — risk: high, size: M
+### 7. Fixed GET /v1/orders route — risk: high, size: M
 - [ ] Rewrite `src/routes/orders.ts`: auth middleware → zod-validated status (required, allowlist) → repository → row-shape validation → 200 `{ orders }`; try/catch → generic 500. Add `src/validation.ts` (status enum + row schema) and supertest tests. Include a code comment that reads bypassing the service layer is a first-implementation simplification (D011).
-Acceptance: tests prove all four defect classes fixed (injection/invalid input → 400; tenant isolation; DB rejection → 500 without internals; malformed row → 500) · no string interpolation into SQL anywhere · gates green · Verify: `npm test && npm run typecheck && npm run lint && npm run build` · Depends: 4, 5 · Files: `src/routes/orders.ts`, `src/validation.ts`, `tests/orders-route.test.ts`
+Acceptance: tests prove all four defect classes fixed (injection/invalid input → 400; tenant isolation; DB rejection → 500 without internals; malformed row → 500) · no string interpolation into SQL anywhere · gates green · Verify: `npm test && npm run typecheck && npm run lint && npm run build` · Depends: 5, 6 · Files: `src/routes/orders.ts`, `src/validation.ts`, `tests/orders-route.test.ts`
 
-### Checkpoint after tasks 4–6
+### Checkpoint after tasks 5–7
 - [ ] gates green · end-to-end against Docker Postgres: minted token → scoped orders; injected status → 400 · human review before continuing
 
-### 7. BUGS.md + README run section — risk: normal, size: S
-- [ ] Write `BUGS.md` (per defect: what it was / what it caused / the fix — including unvalidated input types, unhandled query rejection, and unvalidated DB output) and `README.md` (run commands, documented assumptions: status enum, init.sql, auth model; Key Decisions section started).
-Acceptance: every fixed defect class documented with cause and fix · run commands work from a clean clone · English only, no brief text or private paths · Verify: manual review + `npm install && npm run dev` smoke · Depends: 6 · Files: `BUGS.md`, `README.md`
+### 8. BUGS.md + README run section — risk: normal, size: S
+- [ ] Write `BUGS.md` (per defect: what it was / what it caused / the fix — including unvalidated input types, unhandled query rejection, and unvalidated DB output) and `README.md` (run commands: `docker compose up --build` as the one-command path, `npm ci` for reproducibility, `cp .env.example .env` for the local dev path; documented assumptions: status enum, init.sql, auth model; Key Decisions section started).
+Acceptance: every fixed defect class documented with cause and fix · run commands work from a clean clone · English only, no brief text or private paths · Verify: manual review + clean-clone smoke · Depends: 7 · Files: `BUGS.md`, `README.md`
 
 ## Testing Strategy
 
@@ -44,13 +49,13 @@ Acceptance: every fixed defect class documented with cause and fix · run comman
 - HTTP-level (supertest against `src/app.ts`): 400/401/500/200 contracts.
 - Edge cases: empty/array/object/unknown status, SQL-injection payload,
   expired and tampered tokens, cross-tenant rows, pool rejection, malformed
-  DB row (wrong types, unknown status).
+  DB row (wrong types, unknown status), unset DATABASE_URL.
 - Determinism: no network/clock dependence — tokens signed with relative
-  expiry, pool fully mocked.
-- Tasks 1–3 carry no unit tests by design: git evidence (1), gates (2),
-  docker + curl smoke (3). Real-DB integration tests arrive with Part 2
+  expiry, pool fully mocked; tests/setup.ts provides env bootstrap.
+- Tasks 1–4 carry no unit tests by design: git evidence (1), gates (2),
+  docker + curl smoke (3, 4). Real-DB integration tests arrive with Part 2
   migrations; checkpoints include a manual end-to-end against Docker.
-- Task 7 (docs): reviewed against the diff + clean-clone smoke.
+- Task 8 (docs): reviewed against the diff + clean-clone smoke.
 
 ## Discovered Tasks
 

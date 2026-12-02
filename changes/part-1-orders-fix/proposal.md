@@ -28,9 +28,10 @@ Nothing exists in the repo yet; there is no behavior to break.
 
 ## Approach
 
-Seven small tasks, one at a time: snapshot commit → tooling scaffold → local
-Postgres + server skeleton → JWT auth middleware → scope-enforcing repository →
-fixed route → bug documentation. Each task gets its own commit and review gate.
+Eight small tasks, one at a time: snapshot commit → tooling scaffold → local
+Postgres + server skeleton → containerization (one-command isolated startup,
+D014) → JWT auth middleware → scope-enforcing repository → fixed route → bug
+documentation. Each task gets its own commit and review gate.
 
 Rejected alternatives:
 
@@ -62,7 +63,7 @@ Rejected alternatives:
 
 ## Notes
 
-- Design discussion 2026-12-02 (logged D009–D013): aggregates (Subscription root, CancellationAttempt separate), per-merchant offer catalog in DB with minimal schema, CQRS-lite reads (first-implementation simplification, must be commented in code), folder structure src/{routes,middleware,services,domain,repositories}, XState v5 shared lifecycle machine (Part 2). Glossary: CONTEXT.md.
+- Design discussion 2026-12-02 (logged D009–D014): aggregates (Subscription root, CancellationAttempt separate), per-merchant offer catalog in DB with minimal schema, CQRS-lite reads (first-implementation simplification, must be commented in code), folder structure src/{routes,middleware,services,domain,repositories}, XState v5 shared lifecycle machine (Part 2), one-command isolated startup via docker compose (mise rejected). Glossary: CONTEXT.md.
 - Everything committed is in English. No assessment-brief text, private
   paths, personal data, or secrets in the repo. `.env.example` carries
   placeholders only.

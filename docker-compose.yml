@@ -1,0 +1,23 @@
+# Local infrastructure. The api service joins at the containerization step;
+# `docker compose up --build` is the one-command isolated path (D014).
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      # Dev placeholders only — never real secrets.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: zenith
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d zenith"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
