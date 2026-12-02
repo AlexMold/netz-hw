@@ -42,10 +42,20 @@ test("start → accept discount → confirm, persisted outcome verified via API"
 	// Same dev-token bootstrap the page uses (D028); scope stays server-side.
 	const tokenResponse = await request.get("/dev-token.json");
 	expect(tokenResponse.ok()).toBeTruthy();
+	expect(tokenResponse.headers()["cache-control"]).toBe("no-store");
 	const { token } = (await tokenResponse.json()) as { token: string };
 	const auth = { Authorization: `Bearer ${token}` };
 
-	await page.goto("/");
+	// Cache policy (D039): the document revalidates, hashed assets are immutable.
+	const assetCacheHeaders: string[] = [];
+	page.on("response", (response) => {
+		if (new URL(response.url()).pathname.startsWith("/assets/")) {
+			assetCacheHeaders.push(response.headers()["cache-control"] ?? "");
+		}
+	});
+
+	const document = await page.goto("/");
+	expect(document?.headers()["cache-control"]).toBe("no-cache");
 	await page.getByRole("button", { name: "Cancel subscription" }).click();
 
 	const discount = page.getByLabel("20% off for 1 billing cycle(s)");
@@ -54,6 +64,11 @@ test("start → accept discount → confirm, persisted outcome verified via API"
 	await page.getByRole("button", { name: "Accept offer" }).click();
 	await expect(page.getByRole("status")).toHaveText("Offer applied");
 	await expect(page.getByText("20%", { exact: true })).toBeVisible();
+
+	expect(assetCacheHeaders.length).toBeGreaterThan(0);
+	for (const header of assetCacheHeaders) {
+		expect(header).toBe("public, max-age=31536000, immutable");
+	}
 
 	// Persisted effect, read back from the API through the same origin.
 	const afterAccept = await request.get(

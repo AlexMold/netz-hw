@@ -120,6 +120,27 @@ computed ratios: body text 17.40:1, muted status text 7.00:1, error text
 9.28:1, button text on its surface 15.96:1, border 4.54:1
 (`web/src/index.css` records them).
 
+## Cache policy (D039) — verified headers
+
+Before: no `Cache-Control` on the document or the assets (browser heuristic
+caching). After, `curl -sI` against the rebuilt web image:
+
+| Path | Cache-Control |
+|---|---|
+| `/`, `/index.html`, SPA fallback (`/some/route`) | `no-cache` |
+| `/assets/index-<hash>.js` | `public, max-age=31536000, immutable` |
+| `/dev-token.json` | `no-store` (unchanged) |
+
+gzip is unchanged (`Content-Encoding: gzip` on the asset). The policy is
+pinned by E2E assertions on the real response headers.
+
+Why: Vite content-hashes the assets, so a new build cannot reuse an old
+URL — immutable caching is safe and makes repeat visits fetch zero asset
+bytes. The document must revalidate, otherwise a cached `index.html`
+references hashes a redeploy removed (404 on load). This is a policy
+verified by headers, not a new LCP measurement; the W3 limitation above
+still stands.
+
 ## Reproduce
 
 ```bash

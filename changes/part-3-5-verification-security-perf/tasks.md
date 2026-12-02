@@ -55,21 +55,22 @@ Done 2026-12-02: chain reproduced on a throwaway Postgres 16 (wrong credential �
   and fix order are the opinionated part)
 
 ### 2. Cache policy implemented + measured — risk: normal, size: S
-- [ ] `web/nginx.conf`: `location /assets/` →
+- [x] `web/nginx.conf`: `location /assets/` →
   `Cache-Control: public, max-age=31536000, immutable`;
   `location = /index.html` → `Cache-Control: no-cache` (covers the SPA
   fallback); `/dev-token.json` stays `no-store`; gzip unchanged.
-- [ ] Pin the policy in `e2e/cancellation.spec.ts` (or a sibling spec):
+- [x] Pin the policy in `e2e/cancellation.spec.ts` (or a sibling spec):
   assert the document header and a hashed asset header from real responses.
-- [ ] Rebuild the web image, verify headers with `curl -sI` for `/`,
+- [x] Rebuild the web image, verify headers with `curl -sI` for `/`,
   `/index.html`, a hashed asset and `/dev-token.json`.
-- [ ] Append the before/after observation to `docs/cwv-measurement.md`
+- [x] Append the before/after observation to `docs/cwv-measurement.md`
   (headers are the primary evidence; any LCP/transfer figure labeled with
   its method and the D036 limitation).
 - Acceptance: headers exactly as specified on all four paths · E2E green
   including the new assertion · gates green · measurement recorded
 - Verify: `curl -sI` output recorded · `npm run test:e2e` · `npm run gates`
 - Depends: 1 (checkpoint) · Files: `web/nginx.conf`, `e2e/`, `docs/cwv-measurement.md`
+Done 2026-12-02: headers verified by curl on `/`, `/index.html`, the SPA fallback, a hashed asset and `/dev-token.json`; gzip unchanged. E2E asserts the document, asset and dev-token headers from real responses — green. Gates green; demo row reset.
 
 ### 3. SECURITY.md — risk: normal, size: M
 - [ ] Write `SECURITY.md`: the Part 1 bug class and how each instance is
