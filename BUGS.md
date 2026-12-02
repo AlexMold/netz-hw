@@ -92,8 +92,8 @@ handler's problems are not limited to the obvious ones.
 
 ## Verification summary
 
-- `npm test` — 50 tests across auth, bootstrap guards, app error handling,
-  repository, and route.
+- `npm test` — 52 tests across auth, bootstrap guards, app error handling,
+  pool idle-error handling, repository, and route.
 - Gates: `npm run typecheck`, `npm run lint`, `npm run build`.
 - Live checks against the containerized stack + seeded Postgres: tenant
   matrix, injection probes, forced 500s, log hygiene.

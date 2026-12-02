@@ -2,10 +2,15 @@
 
 reviewed: `d78eb51..39b50d0` (final tree) | reviewedBy: test-engineer (ship) |
 decisionLog: D001–D016 checked, load-bearing D001, D003, D004, D005, D007, D011, D015,
-D016 | window: 2026-12-02 11:49Z–12:05Z | recheckCondition: any change to `src/`,
+D016 | window: 2026-12-02 11:49Z–12:10Z | recheckCondition: any change to `src/`,
 `tests/`, `vitest.config.mts`, `db/init.sql`; any new or amended delta scenario under
 `changes/**/specs/`; the row schema, the status allowlist or the error contract changes;
 a real-DB integration test replaces the mocked pool; Playwright lands with the Part 2 UI.
+
+Window note: the reviewed range is `d78eb51..39b50d0`. A ship C4 remediation commit
+(`694f2de`, idle pg-pool error listener + `tests/db.test.ts` + amended `tenant-auth`
+delta + D017) landed while this review was running, so the rows below judge `39b50d0`
+and row T9 records what was verified on `694f2de` afterwards.
 
 ## Verdict
 
@@ -42,6 +47,7 @@ records were verified, not re-blocked.
 | N1 | Testing Strategy wording "object" status | object-shaped status answers 400 with zero repository calls; no named test | optional | evaluated | PASS |
 | N2 | Bootstrap message assertion narrowed to the `JWT_SECRET` prefix | guard removal still fails the test | optional | evaluated | PASS |
 | N3 | Privacy of test files | no absolute paths, usernames or addresses in `tests/`, `vitest.config.mts` | required | evaluated | PASS |
+| T9 | Post-window commit `694f2de` (observed, outside the reviewed range) | gates green, 51/51 in both orders, 12 scenarios mapped, pool listener mutation kills its test | optional | evaluated | PASS |
 
 ### Probe results (final tree)
 
@@ -121,14 +127,21 @@ None required. The change ships.
   typecheck exit 0, lint exit 0 ("Checked 15 files", no diagnostics), test 50/50, build
   exit 0, test 50/50 again after the build with `dist/tests/*.test.js` on disk and not
   collected.
-- **Moving tree, observed not judged.** While this review ran, another ship reviewer left
-  an uncommitted C4 fix in the working tree: an idle-pool `error` listener in
-  `src/db.ts`, a new `tests/db.test.ts`, and two README paragraphs. That state is 6 files
-  / **51** tests and also green (typecheck 0, lint "Checked 16 files", 51/51). It is not
-  part of `d78eb51..39b50d0`, so T1 and T3 count the committed 50. If it is committed, the
-  count and the map above grow by one test and nothing else changes — `src/db.ts` is not
-  exercised by any other test, and the new test pins a listener that no scenario in the
-  three delta specs mentions.
+- **Moving tree, observed then committed.** While this review ran, other ship reviewers
+  landed uncommitted changes in the working tree and then committed them as `694f2de`:
+  an idle-pool `error` listener in `src/db.ts` with `tests/db.test.ts`, README wording,
+  `docs/decision-log.md` D017, two task records, and a **broadened `tenant-auth` delta**
+  (exp required, secret ≥32, trimmed ids, case-insensitive Bearer, pinned HS256, a new
+  "weak secret" scenario). That commit is outside `d78eb51..39b50d0`, so T1, T3 and the
+  map above count the committed 50 at `39b50d0`. Checked against the landed text and
+  commit anyway (T9): `git archive 694f2de` gives typecheck 0, lint clean (16 files),
+  51/51 before and after the build; the new "weak secret" scenario is pinned by
+  `tests/bootstrap.test.ts` (unset and short-secret imports); every broadened
+  `rejected token` variant has a test; deleting the `pool.on("error")` listener fails
+  `tests/db.test.ts`; dropping `.trim()` from the merchantId claim fails "rejects a
+  whitespace-only merchantId claim". The only unpinned corner in the amended wording is
+  the **positive** trim case — a padded claim such as `" m-1 "` returning `"m-1"` is
+  never asserted, only the whitespace-only rejection.
 - Mutation probes ran one at a time on a second copy: the file was restored from a
   snapshot before the next probe, and the suite was re-run green (50/50) after the last
   restore. Probes M1–M4 are the four the ship gate requires; M5–M8 are additional.

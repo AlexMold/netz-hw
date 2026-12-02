@@ -33,7 +33,7 @@ Acceptance: from a clean checkout `docker compose up --build` starts db + api wi
 Review 2026-12-02: DEGRADE — all required rows green, live-verified (`reviews/task-4-adversarial.md`). Optional F1–F3 addressed in the hardening follow-up (USER node, api healthcheck + restart policy, *.md out of build context; re-verified: healthy, whoami=node, 200). F4 recorded: per-task human approval lives at the checkpoints (D002), plan approved via the annotation gate. F5 floating node:22-alpine tag accepted for the assessment (lockfile pins deps; digest pinning is a production hardening step).
 
 ### Checkpoint after tasks 1–4
-- [x] gates green · first commit is the untouched snippet · one-command startup works end-to-end · human review before continuing — approved by the user in conversation 2026-12-02 ("давай" after the checkpoint summary)
+- [x] gates green · first commit is the untouched snippet · one-command startup works end-to-end · human review before continuing — approved by the user in conversation 2026-12-02 (after the checkpoint summary)
 
 ### 5. JWT auth middleware (subscriber-scoped, extensible) — risk: high, size: M
 - [x] Add `src/middleware/auth.ts` (jose HS256 verify of `Authorization: Bearer`; required `merchantId` claim; optional `subscriberId`; sets `req.auth`; 401 on any failure), dev-only `src/scripts/mint-token.ts`, and unit tests. Env bootstrap already landed in Fix C4; cover the unset-DATABASE_URL branch here (review F2 carry). Review carries: drop `--passWithNoTests` from the test script (O2), extend biome lint glob to config files (O4), add a 415 guard test (O1).
@@ -88,6 +88,7 @@ Recheck cycle 1: PASS — C2-6 and all wording rows verified against the tree; g
 ### Fix C4 (ship cycle 1) — ship-gate blocker: idle pool error kills the process — risk: normal, size: S
 - [ ] Add `pool.on("error")` listener in src/db.ts (message-only log, keep serving) + regression test emitting the event (tests/db.test.ts). Batched record fixes from the ship code review: README log-hygiene claim narrowed (O1) + pool-max ceiling documented (webperf note); D017 extends the error contract (O2); checkpoint approvals recorded (O3, user-approved in conversation); tenant-auth delta amended to describe shipped auth: exp required, secret ≥32, trimmed ids, case-insensitive Bearer (O4).
 Acceptance: emitting a pool 'error' event logs and does not throw (test fails without the listener) · delta matches shipped behavior · gates green · Verify: `npm test && gates` · Depends: 8 · Files: `src/db.ts`, `tests/db.test.ts`, `README.md`, `docs/decision-log.md`, `changes/part-1-orders-fix/tasks.md`, `changes/part-1-orders-fix/specs/tenant-auth/spec.md`
+Ship-note addendum: positive-trim test added to `tests/auth.test.ts` (commit 1bf0809) per the ship test-engineer's note — pins the amended delta's trimmed-ids clause. Recheck cycle 1: C4 closed (fix correct, non-vacuity proven); BLOCK record-only F2 (stale test counts in README/BUGS) + F3 (Cyrillic word in the checkpoint approval note) — corrected in cycle 2 (counts → 52, pool test enumerated, approval note English-only).
 
 ## Testing Strategy
 

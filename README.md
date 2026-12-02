@@ -147,7 +147,7 @@ src/
   db.ts          shared pg pool
   app.ts         app factory (healthz, json, router, error handler)
   server.ts      listener
-tests/           Vitest + supertest (50 tests)
+tests/           Vitest + supertest (52 tests)
 db/init.sql      dev schema stand-in + seed
 specs/           living specs (merged at converge)
 changes/         plan-first artifacts + review reports
