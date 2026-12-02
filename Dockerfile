@@ -14,5 +14,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
+# Drop root: the runtime only reads dist and listens on a high port.
+USER node
 EXPOSE 3000
 CMD ["node", "dist/src/server.js"]
