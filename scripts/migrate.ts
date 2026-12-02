@@ -5,7 +5,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { pool } from "../src/db";
 
-async function main(): Promise<void> {
+export async function runMigrations(only?: string[]): Promise<void> {
   await pool.query(
     `CREATE TABLE IF NOT EXISTS schema_migrations (
        version    TEXT PRIMARY KEY,
@@ -24,6 +24,7 @@ async function main(): Promise<void> {
 
   for (const file of files) {
     if (applied.has(file)) continue;
+    if (only && !only.includes(file)) continue;
     const sql = await readFile(path.join(dir, file), "utf8");
     const client = await pool.connect();
     try {
@@ -45,9 +46,15 @@ async function main(): Promise<void> {
   console.log("migrations up to date");
 }
 
-main()
-  .catch((err) => {
-    console.error(err instanceof Error ? err.message : err);
-    process.exitCode = 1;
-  })
-  .finally(() => pool.end());
+async function main(): Promise<void> {
+  await runMigrations();
+}
+
+if (require.main === module) {
+  main()
+    .catch((err) => {
+      console.error(err instanceof Error ? err.message : err);
+      process.exitCode = 1;
+    })
+    .finally(() => pool.end());
+}
