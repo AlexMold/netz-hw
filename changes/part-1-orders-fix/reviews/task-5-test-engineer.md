@@ -97,4 +97,3 @@ No decision-log conflict found.
 - The mutations are single-point edits. A combined regression (for example, a rewritten guard function) is not modelled.
 - Untracked sibling review reports in `changes/part-1-orders-fix/reviews/` were not read, to keep this review independent.
 
-Navigation: origin [T6ff1c7d2/3539aed9 main](cmux://workspace/b82d92d2-d0f7-4581-b5b5-eddede734451/surface/59b1ca8c-79f2-4651-a910-af723c520e95); return with `/cmbk` or Ctrl+Alt+B.
