@@ -67,6 +67,15 @@ describe("requireAuth (D001, tenant-auth spec)", () => {
     expect(res.body).toEqual({ merchantId: "m-1", subscriberId: "s-1" });
   });
 
+  it("trims a padded merchantId claim (positive trim case)", async () => {
+    const token = await mint({ merchantId: " m-1 " });
+    const res = await request(probeApp().app)
+      .get("/probe")
+      .set("Authorization", `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ merchantId: "m-1" });
+  });
+
   it("accepts a case-insensitive Bearer scheme (RFC 7235)", async () => {
     const token = await mint({ merchantId: "m-1" });
     const res = await request(probeApp().app)
