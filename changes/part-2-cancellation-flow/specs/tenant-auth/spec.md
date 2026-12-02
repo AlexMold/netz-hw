@@ -11,7 +11,9 @@ token SHALL carry: required `iss` and `aud` claims (fixed expected values);
 a required `merchantId` claim matching `/^[\w-]{1,64}$/` (trimmed;
 whitespace-only, zero-width, or otherwise non-matching ids rejected); a
 required numeric `exp` claim with `exp − iat ≤ 24h` (no eternal or
-over-long tokens); and an optional `subscriberId` claim matching the same
+over-long tokens) and an `iat` no further than 60 seconds in the future
+(clock-skew allowance; a future `iat` would otherwise shrink `exp − iat`
+and bypass the cap); and an optional `subscriberId` claim matching the same
 format (non-string values dropped). Verification SHALL pin the algorithm to
 HS256. On success the middleware SHALL expose
 `req.auth = { merchantId, subscriberId? }` derived only from verified
@@ -23,8 +25,12 @@ details, and the handler SHALL never run.
 - **THEN** the handler receives `req.auth` with the token's merchantId (and subscriberId when present and format-valid)
 
 #### Scenario: rejected token
-- **WHEN** the header is missing or non-Bearer, the signature is invalid, the algorithm is not HS256, the token is expired or lacks exp, iss/aud are missing or wrong, lifetime exceeds 24h, or merchantId is absent/non-string/empty/whitespace-only/format-invalid (including zero-width characters)
+- **WHEN** the header is missing or non-Bearer, the signature is invalid, the algorithm is not HS256, the token is expired or lacks exp, iss/aud are missing or wrong, lifetime exceeds 24h, `iat` is more than 60s in the future, or merchantId is absent/non-string/empty/whitespace-only/format-invalid (including zero-width characters)
 - **THEN** the response is 401 with a generic error body and the handler never runs
+
+#### Scenario: future-dated issuance
+- **WHEN** a correctly signed token carries `iat` 30 days in the future with `exp` one hour after it (so `exp − iat` is within the cap)
+- **THEN** the response is 401; an `iat` inside the 60s skew allowance is accepted
 
 #### Scenario: weak secret
 - **WHEN** JWT_SECRET is unset or shorter than 32 characters

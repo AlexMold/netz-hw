@@ -260,9 +260,10 @@ export async function acceptOffer(
       if (attemptRow == null) throw notFound();
       const attempt = attemptRowSchema.safeParse(attemptRow);
       if (!attempt.success) throw new Error("malformed attempt row");
-      // Only a started attempt can accept; offer_accepted with a DIFFERENT
-      // key (same key replayed above) and final states are conflicts.
-      if (attempt.data.status !== "started") throw conflict();
+      // This pre-lock read ONLY resolves the subscription to lock. Status and
+      // key decisions happen AFTER the lock (below): a winner can commit
+      // between the cheap lookup and this read, and a pre-lock 409 would
+      // reject a same-key duplicate that must replay 200 (security recheck).
 
       // Lock FIRST: concurrent different-key accepts serialize here, and the
       // invariant below sees the freshest committed state.

@@ -164,6 +164,9 @@ Evidence: LIVE 6-way same-key probe → 6×200 (1 apply + 5 replays), discount_p
 ### Delta text correction (ship test-engineer note)
 - [x] The cancellation-flow delta said "claim the slot, lock the subscription row"; the verified code locks FIRST and claims second (pinned by tests). Delta wording corrected to match behavior before the converge merge.
 
+### Fix security-recheck observation (cycle 1) — pre-lock status decision race
+- [x] Observation: the pre-lock attempt read decided 409 on status, so a winner committing between the cheap key lookup and that read could reject a same-key duplicate that must replay. Fix: the pre-lock read now ONLY resolves the subscription to lock; every key/status decision happens after the lock, on the fresh row. Guard: a new test where the cheap lookup misses and both reads show the committed winner with the same key → replay 200, no claim, no effect. LIVE 8-way same-key probe after the fix → 8×200, discount applied once. tenant-auth delta now carries the future-iat rule (60s skew) and a future-dated issuance scenario.
+
 ## Discovered Tasks
 
 ### 18. Demo recording of the cancellation flow (user-requested 2026-12-02) — risk: normal, size: S

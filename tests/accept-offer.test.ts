@@ -160,6 +160,18 @@ describe("acceptOffer — idempotency layer 1 (key slot)", () => {
     expect(mocks.applyDiscount).not.toHaveBeenCalled();
   });
 
+  // Security recheck observation: a winner can commit between the cheap key
+  // lookup and the pre-lock read. The pre-lock snapshot must not decide 409.
+  it("winner committed BEFORE the lock: the same key still replays 200, not 409", async () => {
+    mocks.getAttemptByKey.mockResolvedValue(null); // cheap lookup missed
+    mocks.getAttempt.mockResolvedValue(acceptedAttempt); // pre-lock AND post-lock
+    const result = await acceptOffer(scope, "a-1", "o-disc", "key-1");
+    expect(result.replayed).toBe(true);
+    expect(result.outcome).toEqual(acceptedOutcome);
+    expect(mocks.setAcceptance).not.toHaveBeenCalled();
+    expect(mocks.applyDiscount).not.toHaveBeenCalled();
+  });
+
   it("replay path rejects a path id that is not the key's attempt (ship security-F4)", async () => {
     mocks.getAttemptByKey.mockResolvedValue(acceptedAttempt); // attempt a-1
     await expect(
