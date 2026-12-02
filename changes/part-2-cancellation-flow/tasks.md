@@ -27,12 +27,14 @@ Done 2026-12-02: demo evidence {reads:52, writes:52, errors:0, old_code_insert_d
 - [ ] gates green · migrations + live demo work end-to-end · human review before continuing
 
 ### 4. Domain: eligibility rules (D019) — risk: normal, size: S
-- [ ] Add `src/domain/eligibility.ts`: pure `eligibleOffers(subscription, attemptHistory, catalog, now)` implementing active-only, tenure ≥ 30d, 90d cooldown per type, cheaper-active-plan for downgrade; demo-assumption comment. Unit tests without DB.
+- [x] Add `src/domain/eligibility.ts`: pure `eligibleOffers(subscription, attemptHistory, catalog, now)` implementing active-only, tenure ≥ 30d, 90d cooldown per type, cheaper-active-plan for downgrade; demo-assumption comment. Unit tests without DB.
 Acceptance: each rule has a passing boundary test (29d vs 30d, 89d vs 90d cooldown, no cheaper plan) · no imports from express/pg · gates green · Verify: `npm test -- eligibility && gates` · Depends: 3 · Files: `src/domain/eligibility.ts`, `tests/eligibility.test.ts`
+Done 2026-12-02: 8 boundary tests (68 total green). Signature carries `plans` (downgrade needs price comparison) and `now` (clock-free tests) — recorded adjustment.
 
 ### 5. Domain: shared XState machine (D022) — risk: normal, size: M
-- [ ] Add xstate dependency; `src/domain/cancellation-machine.ts` (states started/offers_presented/offer_accepted/confirmed/abandoned, events START/OFFERS_LOADED/ACCEPT/CONFIRM/ABANDON + failure transitions, guards on context); unit tests via stateless `machine.transition`; isomorphic (no Node/DOM imports).
+- [x] Add xstate dependency; `src/domain/cancellation-machine.ts` (states started/offers_presented/offer_accepted/confirmed/abandoned, events START/OFFERS_LOADED/ACCEPT/CONFIRM/ABANDON + failure transitions, guards on context); unit tests via stateless `machine.transition`; isomorphic (no Node/DOM imports).
 Acceptance: every legal transition and every rejected event tested · machine importable from a browser bundler (no node builtins) · gates green · Verify: `npm test -- cancellation-machine && gates` · Depends: 3 · Files: `src/domain/cancellation-machine.ts`, `tests/cancellation-machine.test.ts`, `package.json`, `package-lock.json`
+Done 2026-12-02: 9 machine tests (77 total green). Implementation adjustment recorded: xstate 5.33's raw transition requires an actorScope, so the stateless backend facade is `applyEvent(persistedState, event)` via resolveState + actor rehydration (documented v5 pattern); D022 intent unchanged. `offers_presented` is transient (never persisted); ACCEPT guard requires a non-empty offerId.
 
 ### 6. Repositories: subscriptions, offers, attempts + transaction/lock helpers — risk: high, size: M
 - [ ] Add `src/repositories/{subscriptions,offers,attempts}.ts` with required scope `{merchantId, subscriberId}` (type + runtime guard, D003 pattern), parameterized SQL only; `withTransaction` + `lockSubscription` (FOR UPDATE) helpers in db.ts; unit tests with mocked pool.
