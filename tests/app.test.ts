@@ -6,6 +6,12 @@ import { createApp } from "../src/app";
 // middleware Express answers malformed JSON with an HTML page carrying a
 // stack trace and filesystem paths.
 describe("app error handling", () => {
+  it("serves an auth-free liveness probe (health spec, review F1)", async () => {
+    const res = await request(createApp()).get("/healthz");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: "ok" });
+  });
+
   it("rejects malformed JSON with a generic 400 and no internals", async () => {
     const res = await request(createApp())
       .post("/v1/orders")

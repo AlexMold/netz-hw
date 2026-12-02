@@ -31,6 +31,11 @@ const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
 // App factory: tests mount the same app without a listening socket.
 export function createApp() {
   const app = express();
+  // Liveness probe for the container healthcheck: auth-free, no data, no DB
+  // round-trip (readiness would need a scoped DB check — Part 2 decision).
+  app.get("/healthz", (_req, res) => {
+    res.json({ status: "ok" });
+  });
   app.use(express.json());
   app.use("/v1", ordersRouter);
   app.use(errorHandler);

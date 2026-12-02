@@ -95,6 +95,7 @@ describe("GET /v1/orders (orders-api spec)", () => {
       .get("/v1/orders?status=")
       .set("Authorization", `Bearer ${await token()}`);
     expect(res.status).toBe(400);
+    expect(listOrdersMock).not.toHaveBeenCalled();
   });
 
   it("rejects a repeated status (array) with 400", async () => {
@@ -102,6 +103,7 @@ describe("GET /v1/orders (orders-api spec)", () => {
       .get("/v1/orders?status=paid&status=refunded")
       .set("Authorization", `Bearer ${await token()}`);
     expect(res.status).toBe(400);
+    expect(listOrdersMock).not.toHaveBeenCalled();
   });
 
   it("rejects an unknown status with 400", async () => {
@@ -109,6 +111,7 @@ describe("GET /v1/orders (orders-api spec)", () => {
       .get("/v1/orders?status=shipped")
       .set("Authorization", `Bearer ${await token()}`);
     expect(res.status).toBe(400);
+    expect(listOrdersMock).not.toHaveBeenCalled();
   });
 
   it("rejects an unauthenticated request with 401 before any query", async () => {

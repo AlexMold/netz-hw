@@ -8,7 +8,7 @@ const router = Router();
 // GET /v1/orders?status=paid — list the CURRENT merchant's orders.
 // D011: reads go route → repository directly; bypassing the service layer
 // is a first-implementation simplification (Part 2 commands use services).
-router.get("/orders", requireAuth, async (req, res) => {
+router.get("/orders", requireAuth, async (req, res, next) => {
   const parsed = statusQuerySchema.safeParse(req.query);
   if (!parsed.success) {
     res.status(400).json({ error: "invalid status parameter" });
@@ -31,6 +31,10 @@ router.get("/orders", requireAuth, async (req, res) => {
     res.json({ orders: validated.data });
   } catch (err) {
     // DB/driver failures: generic 500, details server-side only (D007).
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
     console.error(err);
     res.status(500).json({ error: "internal error" });
   }
