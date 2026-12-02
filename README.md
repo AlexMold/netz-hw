@@ -25,6 +25,8 @@ docker compose exec api node -e "
 const { SignJWT } = require('jose');
 new SignJWT({ merchantId: 'm-1', subscriberId: 's-1' })
   .setProtectedHeader({ alg: 'HS256' })
+  .setIssuer('zenith-api')
+  .setAudience('subscriber-client')
   .setIssuedAt()
   .setExpirationTime('1h')
   .sign(new TextEncoder().encode(process.env.JWT_SECRET))

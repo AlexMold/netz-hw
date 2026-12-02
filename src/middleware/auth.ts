@@ -1,9 +1,9 @@
 import type { NextFunction, Request, Response } from "express";
 import { jwtVerify } from "jose";
 
-// Subscriber-scoped auth (D001): merchantId is required, subscriberId is
-// optional now so the Part 2 flow needs no auth redesign. Scope comes only
-// from verified claims — never from client-supplied ids.
+// Subscriber-scoped auth (D001, amended by D018): merchantId is required,
+// subscriberId is optional. Scope comes only from verified claims — never
+// from client-supplied ids.
 export interface AuthContext {
   merchantId: string;
   subscriberId?: string;
@@ -14,6 +14,13 @@ declare module "express-serve-static-core" {
     auth?: AuthContext;
   }
 }
+
+// Fixed token contract (D018): issuer/audience pinned, lifetime capped,
+// ids format-restricted (zero-width and exotic characters rejected).
+export const TOKEN_ISSUER = "zenith-api";
+export const TOKEN_AUDIENCE = "subscriber-client";
+export const MAX_LIFETIME_S = 24 * 3600;
+const ID_FORMAT = /^[\w-]{1,64}$/;
 
 const secret = process.env.JWT_SECRET;
 // HS256 needs a key of at least 256 bits; fail fast on weak/missing secrets.
@@ -34,29 +41,37 @@ export async function requireAuth(
     return;
   }
   try {
-    // algorithms pinned to HS256: no alg-confusion acceptance (HS512 with
-    // the same secret must fail).
+    // algorithms pinned to HS256; iss/aud validated by jose (D018).
     const { payload } = await jwtVerify(header.slice(7), key, {
       algorithms: ["HS256"],
+      issuer: TOKEN_ISSUER,
+      audience: TOKEN_AUDIENCE,
     });
-    const { exp } = payload;
+    const { exp, iat } = payload;
     // Trimmed so a whitespace-only id can never become an empty scope.
     const merchantId =
       typeof payload.merchantId === "string" ? payload.merchantId.trim() : "";
-    // exp must be present: eternal tokens are rejected even if signed well.
-    if (!merchantId || typeof exp !== "number") {
+    // exp AND iat required; lifetime capped at 24h (no eternal tokens).
+    if (
+      !merchantId ||
+      !ID_FORMAT.test(merchantId) ||
+      typeof exp !== "number" ||
+      typeof iat !== "number" ||
+      exp - iat > MAX_LIFETIME_S
+    ) {
       res.status(401).json({ error: "unauthorized" });
       return;
     }
     req.auth = { merchantId };
     const subscriberId =
       typeof payload.subscriberId === "string" ? payload.subscriberId.trim() : "";
-    if (subscriberId) {
+    // Optional claim: invalid values are dropped (falls back to merchant-only).
+    if (subscriberId && ID_FORMAT.test(subscriberId)) {
       req.auth.subscriberId = subscriberId;
     }
     next();
   } catch {
-    // Bad signature, expiry, malformed token — generic 401, no details.
+    // Bad signature, expiry, wrong iss/aud, malformed token — generic 401.
     res.status(401).json({ error: "unauthorized" });
   }
 }

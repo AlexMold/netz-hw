@@ -1,0 +1,115 @@
+# Tasks — part-2-cancellation-flow
+
+Process (D023): tasks execute one at a time; a task is done when its gates
+are green (typecheck/lint/test/build) and it is marked [x]. Fresh-context
+reviewers run ONCE after the full implementation (4-persona ship fan-out
+over the whole change + remediation loop). Human checkpoints between task
+groups stay.
+
+## Tasks
+
+### 1. Auth amendment: iss/aud, max lifetime, id format (D018) — risk: high, size: S
+- [x] Amend `src/middleware/auth.ts` (require iss/aud claims, exp−iat ≤ 24h, merchantId/subscriberId format `/^[\w-]{1,64}$/`) and `src/scripts/mint-token.ts` (sets the claims); update/add tests; tenant-auth delta carries the MODIFIED requirement.
+Acceptance: tokens without iss/aud, lifetime > 24h, or zero-width/invalid ids → 401 (each tested) · valid amended tokens pass · gates green · Verify: `npm test && npm run typecheck && npm run lint` · Depends: none · Files: `src/middleware/auth.ts`, `src/scripts/mint-token.ts`, `tests/auth.test.ts`, `tests/orders-route.test.ts` (token helper), `README.md` (mint snippet)
+Done 2026-12-02: 60/60 tests green (+8 amendment tests), gates green, image rebuilt and live-verified (amended token 200). Format-invalid subscriberId is dropped (merchant-only fallback), recorded.
+
+### 2. Migration runner + pre-feature schema (001) + seed — risk: high, size: M
+- [ ] Add `scripts/migrate.ts` (schema_migrations tracking, one transaction per migration, ordered `db/migrations/*.sql`), `db/migrations/001_init.sql` (merchants, plans, subscribers, subscriptions, orders + Part 1 index), `db/seed.sql` (dev seed: 2 merchants, plans, subscribers, active subscriptions, the Part 1 orders). Retire `db/init.sql` (compose mount removed); document the assumption.
+Acceptance: `npm run db:migrate` on an empty DB creates the full schema; re-run is a no-op · Part 1 live behavior preserved (tenant matrix, 52+ tests) · gates green · Verify: migrate on scratch DB + `npm test` + live curl · Depends: 1 · Files: `scripts/migrate.ts`, `db/migrations/001_init.sql`, `db/seed.sql`, `docker-compose.yml`, `package.json`, `db/init.sql` (removed)
+
+### 3. Expand/backfill/contract (002–004) + live-migration demo — risk: high, size: M
+- [ ] Add `002_expand.sql` (cancellation_offers, cancellation_attempts, nullable paused_until/discount_percent), `003_backfill.sql` (discount_percent=0), `004_contract.sql` (SET DEFAULT 0 + SET NOT NULL); `docs/migrations.md` ordered steps (expand → backfill → switch → contract) + rollback story; `scripts/live-migration-demo.ts` runs concurrent read/write traffic against seeded subscriptions while migrations apply, records zero errors/no downtime.
+Acceptance: demo runs green on the in-use seeded table (evidence recorded in docs/migrations.md) · after contract, an INSERT without discount_percent succeeds via DEFAULT (old-code compatibility proven) · gates green · Verify: `npm run db:migrate && npm run demo:live-migration` + psql checks · Depends: 2 · Files: `db/migrations/002_expand.sql`, `003_backfill.sql`, `004_contract.sql`, `docs/migrations.md`, `scripts/live-migration-demo.ts`, `package.json`
+
+### Checkpoint after tasks 1–3
+- [ ] gates green · migrations + live demo work end-to-end · human review before continuing
+
+### 4. Domain: eligibility rules (D019) — risk: normal, size: S
+- [ ] Add `src/domain/eligibility.ts`: pure `eligibleOffers(subscription, attemptHistory, catalog, now)` implementing active-only, tenure ≥ 30d, 90d cooldown per type, cheaper-active-plan for downgrade; demo-assumption comment. Unit tests without DB.
+Acceptance: each rule has a passing boundary test (29d vs 30d, 89d vs 90d cooldown, no cheaper plan) · no imports from express/pg · gates green · Verify: `npm test -- eligibility && gates` · Depends: 3 · Files: `src/domain/eligibility.ts`, `tests/eligibility.test.ts`
+
+### 5. Domain: shared XState machine (D022) — risk: normal, size: M
+- [ ] Add xstate dependency; `src/domain/cancellation-machine.ts` (states started/offers_presented/offer_accepted/confirmed/abandoned, events START/OFFERS_LOADED/ACCEPT/CONFIRM/ABANDON + failure transitions, guards on context); unit tests via stateless `machine.transition`; isomorphic (no Node/DOM imports).
+Acceptance: every legal transition and every rejected event tested · machine importable from a browser bundler (no node builtins) · gates green · Verify: `npm test -- cancellation-machine && gates` · Depends: 3 · Files: `src/domain/cancellation-machine.ts`, `tests/cancellation-machine.test.ts`, `package.json`, `package-lock.json`
+
+### 6. Repositories: subscriptions, offers, attempts + transaction/lock helpers — risk: high, size: M
+- [ ] Add `src/repositories/{subscriptions,offers,attempts}.ts` with required scope `{merchantId, subscriberId}` (type + runtime guard, D003 pattern), parameterized SQL only; `withTransaction` + `lockSubscription` (FOR UPDATE) helpers in db.ts; unit tests with mocked pool.
+Acceptance: every query binds merchant AND subscriber scope (tests assert SQL + values) · scope-less call is a type error and runtime throw · lock helper issues SELECT ... FOR UPDATE inside the transaction · Verify: `npm test -- repos && gates` · Depends: 3 · Files: `src/repositories/subscriptions.ts`, `offers.ts`, `attempts.ts`, `src/db.ts`, `tests/repos.test.ts`
+
+### Checkpoint after tasks 4–6
+- [ ] gates green · domain pure + repositories scoped · human review before continuing
+
+### 7. Service: start cancellation + eligible offers — risk: normal, size: M
+- [ ] Add `src/services/cancellation.ts`: startCancellation (one open attempt per subscription, returns attempt + subscription snapshot), getEligibleOffers (loads subscription/history/catalog, calls domain eligibility). Unit tests with mocked repos.
+Acceptance: repeat start returns the existing open attempt (no duplicate) · offers come only from the pure eligibility fn · scope enforced end-to-end (tests) · Verify: `npm test -- cancellation-service && gates` · Depends: 4, 5, 6 · Files: `src/services/cancellation.ts`, `tests/cancellation-service.test.ts`
+
+### 8. Service: idempotent accept (D008/D020) — risk: high, size: M
+- [ ] acceptOffer in the service: one transaction — claim the idempotency-key slot, lockSubscription FOR UPDATE, re-check domain invariant (canAccept), apply the offer effect (pause/downgrade/discount), record outcome snapshot; same key → replay stored outcome; invariant violation → 409; missing key → 400. Unit tests incl. concurrent-duplicate simulation.
+Acceptance: retry with same key applies the effect exactly once and replays the outcome (test) · different key on applied operation → 409, no second effect (test) · all writes inside one transaction with the lock (test asserts call order) · Verify: `npm test -- accept && gates` · Depends: 7 · Files: `src/services/cancellation.ts`, `tests/accept-offer.test.ts`
+
+### 9. Service: confirm cancellation — risk: normal, size: S
+- [ ] confirmCancellation: state-based idempotent (repeat confirm → same result), subscription → cancelled via machine-validated transition, attempt → confirmed + completed_at; only from started/offer_accepted. Unit tests.
+Acceptance: confirm from started and offer_accepted works; repeat is idempotent; confirm from confirmed/abandoned → 409 (tests) · gates green · Verify: `npm test -- confirm && gates` · Depends: 8 · Files: `src/services/cancellation.ts`, `tests/confirm-cancellation.test.ts`
+
+### Checkpoint after tasks 7–9
+- [ ] gates green · full service layer works against mocked repos · human review before continuing
+
+### 10. API routes: cancellation endpoints + subscriber-context guard — risk: high, size: M
+- [ ] Add `src/routes/cancellation.ts` (POST start, GET offers, POST accept with Idempotency-Key, POST confirm) + `src/routes/subscriptions.ts` (GET read, CQRS-lite comment); zod boundaries both directions; subscriberId claim required → 403 otherwise; mount in app.ts; supertest tests against real auth + mocked services/repos.
+Acceptance: all four actions + read respond per delta scenarios (status codes, generic errors) · merchant-only token → 403 on subscriber endpoints · accept without key → 400 · Verify: `npm test && gates` · Depends: 9 · Files: `src/routes/cancellation.ts`, `src/routes/subscriptions.ts`, `src/validation.ts`, `src/app.ts`, `tests/cancellation-route.test.ts`
+
+### 11. Web scaffold: Vite + React + compose web service — risk: normal, size: M
+- [ ] Add `web/` package (Vite, React, TS, @xstate/react), subscription page reading GET /v1/subscriptions/:id with a dev token; compose web service (one command still starts everything); dev proxy to api; web typecheck/lint/build wired into gates.
+Acceptance: `docker compose up --build` serves the page showing the seeded subscription · web gates green · machine config imports from src/domain without Node deps · Verify: compose up + curl page + web build · Depends: 10 · Files: `web/package.json`, `web/vite.config.ts`, `web/src/main.tsx`, `web/src/App.tsx`, `docker-compose.yml`, `Dockerfile.web`, `package.json`
+
+### 12. Web: start + offers UI on the shared machine — risk: normal, size: M
+- [ ] Frontend wrapper machine (UI states loading/error/selecting around the shared domain config); cancel button → start → offers list rendered from the API; keyboard-navigable, labeled controls.
+Acceptance: flow start → offers works in the browser against the live API · wrapper uses the shared config (no duplicated lifecycle) · loading/error states rendered · Verify: manual browser smoke + web build + component test · Depends: 11 · Files: `web/src/machine.ts`, `web/src/CancellationFlow.tsx`, `web/src/api.ts`
+
+### Checkpoint after tasks 10–12
+- [ ] gates green · API + UI flow works end-to-end in the browser · human review before continuing
+
+### 13. Web: accept with optimistic update + rollback, confirm — risk: normal, size: M
+- [ ] Accept offer: optimistic UI applies the effect immediately, rolls back on failure (409/500/network) with an error message; Idempotency-Key generated once per operation and reused on retry; confirm action renders the final state; aria-live announcements.
+Acceptance: optimistic apply + rollback verified (forced-failure test) · retry reuses the same key (test) · confirm shows cancelled state · Verify: component tests + browser smoke · Depends: 12 · Files: `web/src/CancellationFlow.tsx`, `web/src/machine.ts`, `web/src/api.ts`, `web/tests/flow.test.tsx`
+
+### 14. A11y pass + one CWV measurement — risk: normal, size: S
+- [ ] A11y: focus management across steps, labels, contrast, aria-live; measure one Core Web Vital (LCP) with Lighthouse lab on the cancellation page; record tool/version, device/network profile, window, and the number in docs (PERF.md source material).
+Acceptance: no critical a11y violations (axe or Lighthouse a11y audit) · CWV number recorded with the full conditions triple · gates green · Verify: Lighthouse run + recorded output · Depends: 13 · Files: `web/src/*` (a11y fixes), `docs/cwv-measurement.md`
+
+### 15. Playwright E2E: start → accept discount → confirm state — risk: normal, size: M
+- [ ] Add Playwright (dev dep), one E2E spec against the compose stack: mint token, open page, start cancellation, accept the discount offer, assert the resulting subscription state shows the discount; CI-runnable command.
+Acceptance: E2E passes headless against `docker compose up` stack · asserts the persisted outcome via API, not only UI text · `npm run test:e2e` documented · Verify: `npm run test:e2e` · Depends: 13 · Files: `playwright.config.ts`, `e2e/cancellation.spec.ts`, `package.json`
+
+### Checkpoint after tasks 13–15
+- [ ] gates green · E2E + CWV + a11y evidence recorded · human review before continuing
+
+### 16. Carries: pagination, /readyz, log-shape pinning — risk: normal, size: S
+- [ ] Orders listing: LIMIT 100 + ORDER BY id (documented assumption, orders-api MODIFIED delta); /readyz readiness probe (DB SELECT 1 → 200/503, health ADDED delta); pin the app-handler log shape with a test where reachable or record honestly.
+Acceptance: listing bounded + ordered (test) · /readyz 503 when DB unreachable (test) · log-shape pinned or recorded · Verify: `npm test && gates` · Depends: 10 · Files: `src/routes/orders.ts`, `src/repositories/orders.ts`, `src/app.ts`, `tests/*`, deltas
+
+### 17. Docs: README + migration steps final — risk: normal, size: S
+- [ ] README: web run commands, new endpoints contract, Key Decisions additions (eligibility/idempotency/migration/XState with tradeoffs), assumptions updated (demo rules, pause-resume mock, pagination); docs/migrations.md final ordered steps + demo evidence + rollback story.
+Acceptance: every claim matches the tree and recorded evidence · run commands work from clean clone · English only, no private paths · Verify: manual review + clean-clone smoke · Depends: 16 · Files: `README.md`, `docs/migrations.md`
+
+## Testing Strategy
+
+- Unit (Vitest): eligibility boundary values (29/30d, 89/90d, cheaper-plan),
+  machine transitions (legal + rejected), accept idempotency (same-key
+  replay, different-key 409, concurrent duplicate), confirm idempotence,
+  repository scope binding, auth amendment rejections.
+- HTTP-level (supertest): endpoint contracts, 403 subscriber-context,
+  400 missing key, generic errors.
+- Web component tests (Vitest + Testing Library): optimistic apply +
+  rollback, key reuse on retry, machine wrapper states.
+- E2E (Playwright, one spec): start → accept discount → confirm state
+  against the compose stack, asserting the persisted outcome via API.
+- Live migration demo: concurrent traffic during expand/contract, zero
+  errors recorded; old-code INSERT compatibility after contract.
+- CWV: Lighthouse lab, one vital (LCP), full conditions triple recorded.
+- Determinism: unit tests mock pool/clock (eligibility takes `now` as a
+  parameter); E2E uses the seeded stack.
+
+## Discovered Tasks
+
+(empty until execution finds work the change did not cover)

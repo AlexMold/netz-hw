@@ -2,6 +2,7 @@ import { SignJWT } from "jose";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
+import { TOKEN_AUDIENCE, TOKEN_ISSUER } from "../src/middleware/auth";
 
 const { listOrdersMock } = vi.hoisted(() => ({ listOrdersMock: vi.fn() }));
 
@@ -14,6 +15,8 @@ async function token(
 ): Promise<string> {
   return new SignJWT(claims)
     .setProtectedHeader({ alg: "HS256" })
+    .setIssuer(TOKEN_ISSUER)
+    .setAudience(TOKEN_AUDIENCE)
     .setIssuedAt()
     .setExpirationTime("1h")
     .sign(key);

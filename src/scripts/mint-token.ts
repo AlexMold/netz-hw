@@ -1,6 +1,11 @@
-// Dev-only: mint a subscriber-scoped token for local testing (D001).
+// Dev-only: mint a subscriber-scoped token for local testing (D001/D018).
 // Usage: npm run token -- --merchant m-1 [--subscriber s-1] [--ttl 3600]
 import { SignJWT } from "jose";
+import {
+  MAX_LIFETIME_S,
+  TOKEN_AUDIENCE,
+  TOKEN_ISSUER,
+} from "../middleware/auth";
 
 function flag(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -25,8 +30,8 @@ async function main(): Promise<void> {
   }
   const subscriberId = flag("--subscriber")?.trim();
   const ttl = Number(flag("--ttl") ?? "3600");
-  if (!Number.isInteger(ttl) || ttl < 1) {
-    throw new Error("--ttl must be a positive integer");
+  if (!Number.isInteger(ttl) || ttl < 1 || ttl > MAX_LIFETIME_S) {
+    throw new Error(`--ttl must be a positive integer <= ${MAX_LIFETIME_S}`);
   }
 
   const token = await new SignJWT({
@@ -34,6 +39,8 @@ async function main(): Promise<void> {
     ...(subscriberId ? { subscriberId } : {}),
   })
     .setProtectedHeader({ alg: "HS256" })
+    .setIssuer(TOKEN_ISSUER)
+    .setAudience(TOKEN_AUDIENCE)
     .setIssuedAt()
     .setExpirationTime(`${ttl}s`)
     .sign(new TextEncoder().encode(secret));

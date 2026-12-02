@@ -2,21 +2,34 @@ import express, { type Request, type Response } from "express";
 import { SignJWT } from "jose";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
-import { getAuth, requireAuth } from "../src/middleware/auth";
+import { getAuth, requireAuth, TOKEN_AUDIENCE, TOKEN_ISSUER } from "../src/middleware/auth";
 
 const key = new TextEncoder().encode(process.env.JWT_SECRET);
 
 async function mint(
   claims: Record<string, unknown>,
-  opts?: { expired?: boolean; wrongSecret?: boolean; noExp?: boolean },
+  opts?: {
+    expired?: boolean;
+    wrongSecret?: boolean;
+    noExp?: boolean;
+    noIss?: boolean;
+    wrongAud?: boolean;
+    noIat?: boolean;
+    longLife?: boolean;
+  },
 ): Promise<string> {
-  let jwt = new SignJWT(claims)
-    .setProtectedHeader({ alg: "HS256" })
-    .setIssuedAt();
+  let jwt = new SignJWT(claims).setProtectedHeader({ alg: "HS256" });
+  if (!opts?.noIat) jwt = jwt.setIssuedAt();
+  if (!opts?.noIss) jwt = jwt.setIssuer(TOKEN_ISSUER);
+  jwt = opts?.wrongAud
+    ? jwt.setAudience("someone-else")
+    : jwt.setAudience(TOKEN_AUDIENCE);
   if (!opts?.noExp) {
     jwt = opts?.expired
       ? jwt.setExpirationTime("-1s")
-      : jwt.setExpirationTime("1h");
+      : opts?.longLife
+        ? jwt.setExpirationTime("25h")
+        : jwt.setExpirationTime("1h");
   }
   const signingKey = opts?.wrongSecret
     ? new TextEncoder().encode("a-different-secret-32-chars-long!!")
@@ -152,6 +165,55 @@ describe("requireAuth (D001, tenant-auth spec)", () => {
     await expectRejected(
       `Bearer ${await mint({ merchantId: "m-1", exp: "9999999999" }, { noExp: true })}`,
     );
+  });
+
+  it("rejects a token without iss (D018)", async () => {
+    await expectRejected(
+      `Bearer ${await mint({ merchantId: "m-1" }, { noIss: true })}`,
+    );
+  });
+
+  it("rejects a token with wrong aud (D018)", async () => {
+    await expectRejected(
+      `Bearer ${await mint({ merchantId: "m-1" }, { wrongAud: true })}`,
+    );
+  });
+
+  it("rejects a token without iat (D018)", async () => {
+    await expectRejected(
+      `Bearer ${await mint({ merchantId: "m-1" }, { noIat: true })}`,
+    );
+  });
+
+  it("rejects a lifetime over 24h (D018)", async () => {
+    await expectRejected(
+      `Bearer ${await mint({ merchantId: "m-1" }, { longLife: true })}`,
+    );
+  });
+
+  it("rejects a zero-width merchantId (D018)", async () => {
+    await expectRejected(
+      `Bearer ${await mint({ merchantId: "m\u200B-1" })}`,
+    );
+  });
+
+  it("rejects a merchantId with inner whitespace (D018)", async () => {
+    await expectRejected(`Bearer ${await mint({ merchantId: "m 1" })}`);
+  });
+
+  it("rejects an over-long merchantId (D018)", async () => {
+    await expectRejected(
+      `Bearer ${await mint({ merchantId: "a".repeat(65) })}`,
+    );
+  });
+
+  it("drops a format-invalid subscriberId (D018)", async () => {
+    const token = await mint({ merchantId: "m-1", subscriberId: "s 1" });
+    const res = await request(probeApp().app)
+      .get("/probe")
+      .set("Authorization", `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ merchantId: "m-1" });
   });
 
   it("getAuth fails closed when the middleware is not mounted", async () => {

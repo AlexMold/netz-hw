@@ -1,0 +1,31 @@
+# Delta — tenant-auth
+
+## MODIFIED Requirements
+
+### Requirement: JWT authentication middleware
+The system SHALL authenticate API requests with a signed HS256 JWT from the
+`Authorization: Bearer` header (scheme case-insensitive per RFC 7235),
+verified server-side with a secret from the environment. The secret SHALL be
+at least 32 characters; a missing or short secret fails fast at import. The
+token SHALL carry: required `iss` and `aud` claims (fixed expected values);
+a required `merchantId` claim matching `/^[\w-]{1,64}$/` (trimmed;
+whitespace-only, zero-width, or otherwise non-matching ids rejected); a
+required numeric `exp` claim with `exp − iat ≤ 24h` (no eternal or
+over-long tokens); and an optional `subscriberId` claim matching the same
+format (non-string values dropped). Verification SHALL pin the algorithm to
+HS256. On success the middleware SHALL expose
+`req.auth = { merchantId, subscriberId? }` derived only from verified
+claims; every failure SHALL answer an identical generic 401 without
+details, and the handler SHALL never run.
+
+#### Scenario: valid token
+- **WHEN** a request carries a correctly signed, unexpired HS256 token with iss/aud, a format-valid merchantId, and lifetime ≤ 24h
+- **THEN** the handler receives `req.auth` with the token's merchantId (and subscriberId when present and format-valid)
+
+#### Scenario: rejected token
+- **WHEN** the header is missing or non-Bearer, the signature is invalid, the algorithm is not HS256, the token is expired or lacks exp, iss/aud are missing or wrong, lifetime exceeds 24h, or merchantId is absent/non-string/empty/whitespace-only/format-invalid (including zero-width characters)
+- **THEN** the response is 401 with a generic error body and the handler never runs
+
+#### Scenario: weak secret
+- **WHEN** JWT_SECRET is unset or shorter than 32 characters
+- **THEN** the module throws at import (fail fast), never runs with a silent weak key
