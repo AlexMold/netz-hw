@@ -48,6 +48,10 @@ export async function requireAuth(
       audience: TOKEN_AUDIENCE,
     });
     const { exp, iat } = payload;
+    // A future `iat` would shrink exp−iat and bypass the lifetime cap, so
+    // reject it beyond a small clock-skew allowance (ship security-F1).
+    const nowS = Math.floor(Date.now() / 1000);
+    const IAT_SKEW_S = 60;
     // Trimmed so a whitespace-only id can never become an empty scope.
     const merchantId =
       typeof payload.merchantId === "string" ? payload.merchantId.trim() : "";
@@ -57,7 +61,8 @@ export async function requireAuth(
       !ID_FORMAT.test(merchantId) ||
       typeof exp !== "number" ||
       typeof iat !== "number" ||
-      exp - iat > MAX_LIFETIME_S
+      exp - iat > MAX_LIFETIME_S ||
+      iat > nowS + IAT_SKEW_S
     ) {
       res.status(401).json({ error: "unauthorized" });
       return;

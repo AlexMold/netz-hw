@@ -245,7 +245,14 @@ export async function acceptOffer(
 
   // Cheap replay path: the key is already recorded.
   const prior = await attemptsRepo.getAttemptByKey(pool, scope, validKey);
-  if (prior != null) return replayResult(prior);
+  if (prior != null) {
+    // The path id must name the key's attempt (ship security-F4): a keyed
+    // request to a different attempt is a conflict, not a replay.
+    const priorParsed = attemptRowSchema.safeParse(prior);
+    if (!priorParsed.success) throw new Error("malformed attempt row");
+    if (priorParsed.data.id !== attemptId) throw conflict();
+    return replayResult(prior);
+  }
 
   try {
     return await withTransaction(pool, async (client) => {
@@ -266,6 +273,18 @@ export async function acceptOffer(
       );
       if (locked == null) throw notFound();
       const sub = parseSubscription(locked);
+
+      // Re-read the attempt AFTER the lock (ship test-F2): a concurrent
+      // same-key winner may have committed while we waited on the row lock.
+      // The pre-lock snapshot is stale — the fresh row decides replay vs
+      // conflict, so a duplicate send replays 200 instead of failing the
+      // cooldown re-check with 409.
+      const freshRow = await attemptsRepo.getAttempt(client, scope, attemptId);
+      if (freshRow == null) throw notFound();
+      const fresh = attemptRowSchema.safeParse(freshRow);
+      if (!fresh.success) throw new Error("malformed attempt row");
+      if (fresh.data.idempotency_key === validKey) return replayResult(freshRow);
+      if (fresh.data.status !== "started") throw conflict();
 
       const [catalogRows, planRows, historyRows] = await Promise.all([
         offersRepo.listActiveOffers(client, scope.merchantId),
@@ -335,6 +354,11 @@ export async function acceptOffer(
     if ((err as { code?: string }).code === "23505") {
       const winner = await attemptsRepo.getAttemptByKey(pool, scope, validKey);
       if (winner != null) return replayResult(winner);
+      // The key is unique per MERCHANT (D020) while the lookup is subscriber-
+      // scoped: another subscriber of this merchant owns the key. Answer a
+      // generic conflict — never a 500, never another subscriber's row
+      // (ship security-F2).
+      throw conflict();
     }
     throw err;
   }

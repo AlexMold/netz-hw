@@ -150,3 +150,65 @@ describe("app-handler log shape (task 16 carry)", () => {
     ]);
   });
 });
+
+// Ship test-F3: the subscription read delta (owned 200 / foreign 404) and the
+// malformed-row 500 branch had no route test.
+describe("GET /v1/subscriptions/:id (subscriptions delta)", () => {
+  const subRow = {
+    id: "sub-1",
+    merchant_id: "m-1",
+    subscriber_id: "s-1",
+    plan_id: "p-1-pro",
+    status: "active",
+    current_period_start: new Date("2026-11-01T00:00:00.000Z"),
+    current_period_end: new Date("2026-12-01T00:00:00.000Z"),
+    paused_until: null,
+    discount_percent: 0,
+    created_at: new Date("2026-10-23T00:00:00.000Z"),
+  };
+
+  it("200 with the validated subscription for the owning token", async () => {
+    mocks.getSubscription.mockResolvedValue(subRow);
+    const res = await request(createApp())
+      .get("/v1/subscriptions/sub-1")
+      .set("Authorization", `Bearer ${await subscriberToken()}`);
+    expect(res.status).toBe(200);
+    expect(res.body.subscription).toMatchObject({
+      id: "sub-1",
+      plan_id: "p-1-pro",
+      status: "active",
+      discount_percent: 0,
+      paused_until: null,
+    });
+    expect(mocks.getSubscription).toHaveBeenCalledWith(
+      expect.anything(),
+      { merchantId: "m-1", subscriberId: "s-1" },
+      "sub-1",
+    );
+  });
+
+  it("404 with a generic body when the row is not owned (no existence leak)", async () => {
+    mocks.getSubscription.mockResolvedValue(null);
+    const res = await request(createApp())
+      .get("/v1/subscriptions/sub-1")
+      .set("Authorization", `Bearer ${await subscriberToken()}`);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ error: "not found" });
+  });
+
+  it("500 without internals when the row fails the response schema", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.getSubscription.mockResolvedValue({
+      ...subRow,
+      discount_percent: "twenty",
+    });
+    const res = await request(createApp())
+      .get("/v1/subscriptions/sub-1")
+      .set("Authorization", `Bearer ${await subscriberToken()}`);
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: "internal error" });
+    expect(res.text).not.toContain("twenty");
+    // Logs carry codes/paths only, never row values (D004/S4).
+    expect(JSON.stringify(spy.mock.calls)).not.toContain("twenty");
+  });
+});

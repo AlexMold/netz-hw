@@ -133,6 +133,49 @@ describe("acceptOffer — idempotency layer 1 (key slot)", () => {
     expect(statements).toContain("ROLLBACK");
     expect(mocks.applyDiscount).not.toHaveBeenCalled();
   });
+
+  // Ship test-F2: the live race does NOT raise 23505 — the loser waits on the
+  // subscription lock, and the winner's committed key must replay from the
+  // post-lock re-read, not fail the cooldown re-check with 409.
+  it("concurrent same-key winner committed while we waited: post-lock re-read replays 200", async () => {
+    mocks.getAttempt
+      .mockResolvedValueOnce(startedAttempt) // pre-lock snapshot
+      .mockResolvedValueOnce(acceptedAttempt); // fresh row after the lock
+    const result = await acceptOffer(scope, "a-1", "o-disc", "key-1");
+    expect(result.replayed).toBe(true);
+    expect(result.outcome).toEqual(acceptedOutcome);
+    expect(mocks.setAcceptance).not.toHaveBeenCalled();
+    expect(mocks.applyDiscount).not.toHaveBeenCalled();
+    const statements = mocks.clientQuery.mock.calls.map((c) => c[0]);
+    expect(statements).toEqual(["BEGIN", "COMMIT"]);
+  });
+
+  it("post-lock re-read shows a DIFFERENT key on an applied attempt: 409, no effect", async () => {
+    mocks.getAttempt
+      .mockResolvedValueOnce(startedAttempt)
+      .mockResolvedValueOnce({ ...acceptedAttempt, idempotency_key: "key-other" });
+    await expect(
+      acceptOffer(scope, "a-1", "o-disc", "key-1"),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(mocks.applyDiscount).not.toHaveBeenCalled();
+  });
+
+  it("replay path rejects a path id that is not the key's attempt (ship security-F4)", async () => {
+    mocks.getAttemptByKey.mockResolvedValue(acceptedAttempt); // attempt a-1
+    await expect(
+      acceptOffer(scope, "a-2", "o-disc", "key-1"),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(mocks.connect).not.toHaveBeenCalled();
+  });
+
+  it("23505 with no winner visible in this scope is a 409, not a 500 (ship security-F2)", async () => {
+    mocks.setAcceptance.mockRejectedValue({ code: "23505" });
+    mocks.getAttemptByKey.mockResolvedValue(null); // another subscriber owns the key
+    await expect(
+      acceptOffer(scope, "a-1", "o-disc", "key-1"),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(mocks.applyDiscount).not.toHaveBeenCalled();
+  });
 });
 
 describe("acceptOffer — first accept applies exactly once", () => {

@@ -16,10 +16,15 @@ async function mint(
     wrongAud?: boolean;
     noIat?: boolean;
     longLife?: boolean;
+    futureIatSeconds?: number;
   },
 ): Promise<string> {
   let jwt = new SignJWT(claims).setProtectedHeader({ alg: "HS256" });
-  if (!opts?.noIat) jwt = jwt.setIssuedAt();
+  if (!opts?.noIat) {
+    jwt = opts?.futureIatSeconds
+      ? jwt.setIssuedAt(Math.floor(Date.now() / 1000) + opts.futureIatSeconds)
+      : jwt.setIssuedAt();
+  }
   if (!opts?.noIss) jwt = jwt.setIssuer(TOKEN_ISSUER);
   jwt = opts?.wrongAud
     ? jwt.setAudience("someone-else")
@@ -223,5 +228,26 @@ describe("requireAuth (D001, tenant-auth spec)", () => {
     });
     const res = await request(app).get("/open");
     expect(res.status).toBe(500);
+  });
+
+  // Ship security-F1: a future iat shrinks exp−iat and would bypass the cap.
+  it("rejects an iat far in the future even when exp−iat is small (D018)", async () => {
+    const token = await mint(
+      { merchantId: "m-1" },
+      { futureIatSeconds: 30 * 24 * 3600 },
+    );
+    const res = await request(probeApp().app)
+      .get("/probe")
+      .set("Authorization", `Bearer ${token}`);
+    expect(res.status).toBe(401);
+  });
+
+  it("accepts an iat inside the 60s clock-skew allowance", async () => {
+    const token = await mint({ merchantId: "m-1" }, { futureIatSeconds: 30 });
+    const res = await request(probeApp().app)
+      .get("/probe")
+      .set("Authorization", `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ merchantId: "m-1" });
   });
 });

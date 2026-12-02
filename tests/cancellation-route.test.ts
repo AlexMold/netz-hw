@@ -66,6 +66,31 @@ describe("cancellation routes — auth context", () => {
     expect(res.body).toEqual({ error: "subscriber context required" });
     expect(mocks.startCancellation).not.toHaveBeenCalled();
   });
+
+  // Ship test-F3: the guard is mounted on both routers, but only start had a
+  // test. Every subscriber-scoped endpoint must reject a merchant-only token.
+  it("403 with a merchant-only token on offers, accept, confirm and the read", async () => {
+    const app = createApp();
+    const token = await merchantToken();
+    const calls = [
+      () => request(app).get("/v1/cancellation-attempts/a-1/offers"),
+      () =>
+        request(app)
+          .post("/v1/cancellation-attempts/a-1/accept")
+          .set("Idempotency-Key", "key-1")
+          .send({ offerId: "o-disc" }),
+      () => request(app).post("/v1/cancellation-attempts/a-1/confirm"),
+      () => request(app).get("/v1/subscriptions/sub-1"),
+    ];
+    for (const call of calls) {
+      const res = await call().set("Authorization", `Bearer ${token}`);
+      expect(res.status).toBe(403);
+      expect(res.body).toEqual({ error: "subscriber context required" });
+    }
+    expect(mocks.getEligibleOffers).not.toHaveBeenCalled();
+    expect(mocks.acceptOffer).not.toHaveBeenCalled();
+    expect(mocks.confirmCancellation).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST start", () => {

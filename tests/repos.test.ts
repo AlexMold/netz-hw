@@ -1,10 +1,14 @@
 import type { Pool, PoolClient } from "pg";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  applyDiscount,
+  applyDowngrade,
+  applyPause,
   cancelSubscription,
   getSubscription,
   lockSubscription,
 } from "../src/repositories/subscriptions";
+import { checkDatabaseReady } from "../src/repositories/health";
 import { listActiveOffers } from "../src/repositories/offers";
 import {
   confirmAttempt,
@@ -16,6 +20,11 @@ import { assertSubscriberScope } from "../src/repositories/scope";
 import { withTransaction } from "../src/repositories/transaction";
 
 const scope = { merchantId: "m-1", subscriberId: "s-1" };
+
+// checkDatabaseReady reads the module-level pool (no injection point), so the
+// db module is mocked for that test; every other test injects its own pool.
+const { probeQuery } = vi.hoisted(() => ({ probeQuery: vi.fn() }));
+vi.mock("../src/db", () => ({ pool: { query: probeQuery } }));
 
 function mockPool() {
   const client = { query: vi.fn(), release: vi.fn() };
@@ -36,6 +45,8 @@ function firstCall(fn: { mock: { calls: unknown[][] } }): unknown[] {
 let m: ReturnType<typeof mockPool>;
 beforeEach(() => {
   m = mockPool();
+  probeQuery.mockReset();
+  probeQuery.mockResolvedValue({ rows: [] });
 });
 
 describe("subscriber scope guard (D003)", () => {
@@ -163,5 +174,56 @@ describe("attempts repository", () => {
     const [sql] = firstCall(m.clientQuery);
     expect(sql).toContain("status IN ('started', 'offer_accepted')");
     expect(sql).toContain("completed_at = now()");
+  });
+});
+
+// Ship test-F3: the offer effects were asserted as mocked service calls only,
+// so a wrong column name would pass. These pin the actual SQL and binding.
+describe("subscription effect SQL (subscriptions delta)", () => {
+  it("applyPause sets status paused and binds paused_until with full scope", async () => {
+    const until = new Date("2027-01-01T00:00:00.000Z");
+    await applyPause(m.client, scope, "sub-1", until);
+    const [sql, values] = firstCall(m.clientQuery);
+    expect(sql).toContain("SET status = 'paused', paused_until = $4");
+    expect(sql).toContain(
+      "WHERE merchant_id = $1 AND subscriber_id = $2 AND id = $3",
+    );
+    expect(values).toEqual(["m-1", "s-1", "sub-1", until]);
+  });
+
+  it("applyDowngrade binds the target plan with full scope", async () => {
+    await applyDowngrade(m.client, scope, "sub-1", "p-1-basic");
+    const [sql, values] = firstCall(m.clientQuery);
+    expect(sql).toContain("SET plan_id = $4");
+    expect(sql).toContain(
+      "WHERE merchant_id = $1 AND subscriber_id = $2 AND id = $3",
+    );
+    expect(values).toEqual(["m-1", "s-1", "sub-1", "p-1-basic"]);
+  });
+
+  it("applyDiscount binds the percent with full scope", async () => {
+    await applyDiscount(m.client, scope, "sub-1", 20);
+    const [sql, values] = firstCall(m.clientQuery);
+    expect(sql).toContain("SET discount_percent = $4");
+    expect(sql).toContain(
+      "WHERE merchant_id = $1 AND subscriber_id = $2 AND id = $3",
+    );
+    expect(values).toEqual(["m-1", "s-1", "sub-1", 20]);
+  });
+
+  it("each effect rejects a scope-less call before any query", async () => {
+    const bad = { merchantId: "m-1" } as unknown as typeof scope;
+    await expect(applyPause(m.client, bad, "sub-1", new Date())).rejects.toThrow();
+    await expect(applyDowngrade(m.client, bad, "sub-1", "p-1-basic")).rejects.toThrow();
+    await expect(applyDiscount(m.client, bad, "sub-1", 20)).rejects.toThrow();
+    expect(m.clientQuery).not.toHaveBeenCalled();
+  });
+});
+
+describe("readiness probe (health delta)", () => {
+  it("checkDatabaseReady issues SELECT 1 and nothing else", async () => {
+    await checkDatabaseReady();
+    expect(probeQuery).toHaveBeenCalledTimes(1);
+    expect(firstCall(probeQuery)).toEqual(["SELECT 1"]);
   });
 });
