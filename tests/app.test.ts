@@ -16,4 +16,14 @@ describe("app error handling", () => {
     expect(res.headers["content-type"]).toContain("application/json");
     expect(res.body).toEqual({ error: "invalid JSON body" });
   });
+
+  it("rejects an oversized body with a generic 413 (review T1 cycle 2)", async () => {
+    const res = await request(createApp())
+      .post("/v1/orders")
+      .set("Content-Type", "application/json")
+      .send("x".repeat(200 * 1024));
+
+    expect(res.status).toBe(413);
+    expect(res.body).toEqual({ error: "payload too large" });
+  });
 });
