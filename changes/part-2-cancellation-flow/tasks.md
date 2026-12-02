@@ -55,8 +55,9 @@ Acceptance: retry with same key applies the effect exactly once and replays the 
 Done 2026-12-02: 15 accept tests (114 total green): key validation, cheap replay, 23505 race → replay + ROLLBACK, exact-once effects (pause/downgrade/discount), lock→claim→effect order, invariant 409s (different key, stacked discount, paused, cooldown, unknown offer, null claim, final states). canAcceptOffer is a pure domain fn (D008).
 
 ### 9. Service: confirm cancellation — risk: normal, size: S
-- [ ] confirmCancellation: state-based idempotent (repeat confirm → same result), subscription → cancelled via machine-validated transition, attempt → confirmed + completed_at; only from started/offer_accepted. Unit tests.
+- [x] confirmCancellation: state-based idempotent (repeat confirm → same result), subscription → cancelled via machine-validated transition, attempt → confirmed + completed_at; only from started/offer_accepted. Unit tests.
 Acceptance: confirm from started and offer_accepted works; repeat is idempotent; confirm from confirmed/abandoned → 409 (tests) · gates green · Verify: `npm test -- confirm && gates` · Depends: 8 · Files: `src/services/cancellation.ts`, `tests/confirm-cancellation.test.ts`
+Done 2026-12-02: 7 confirm tests (121 total green): machine-validated transition, one-transaction cancel, repeat replay without transaction, abandoned 409, both race paths (fresh confirmed → replay, fresh abandoned → 409 + ROLLBACK).
 
 ### Checkpoint after tasks 7–9
 - [ ] gates green · full service layer works against mocked repos · human review before continuing

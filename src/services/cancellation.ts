@@ -13,6 +13,7 @@ import {
   eligibleOffers,
 } from "../domain/eligibility";
 import { canAcceptOffer } from "../domain/invariants";
+import { applyEvent } from "../domain/cancellation-machine";
 import {
   attemptRowSchema,
   idempotencyKeySchema,
@@ -322,4 +323,60 @@ export async function acceptOffer(
     }
     throw err;
   }
+}
+
+// State-based idempotent confirm (machine-validated). A repeat confirm
+// replays the final state; abandoned attempts conflict.
+export async function confirmCancellation(
+  scope: SubscriberScope,
+  attemptId: string,
+): Promise<{ attempt: unknown; subscription: unknown }> {
+  const attemptRow = await attemptsRepo.getAttempt(pool, scope, attemptId);
+  if (attemptRow == null) throw notFound();
+  const attempt = attemptRowSchema.safeParse(attemptRow);
+  if (!attempt.success) throw new Error("malformed attempt row");
+
+  if (attempt.data.status === "confirmed") {
+    const subRow = await subscriptionsRepo.getSubscription(
+      pool,
+      scope,
+      attempt.data.subscription_id,
+    );
+    return { attempt: attempt.data, subscription: subRow };
+  }
+  if (attempt.data.status === "abandoned") throw conflict();
+
+  const next = applyEvent(attempt.data.status, { type: "CONFIRM" });
+  if (!next.changed || next.value !== "confirmed") throw conflict();
+
+  return withTransaction(pool, async (client) => {
+    const confirmed = await attemptsRepo.confirmAttempt(client, scope, attemptId);
+    if (confirmed == null) {
+      // Raced with another confirm/abandon: re-read inside the transaction.
+      const fresh = await attemptsRepo.getAttempt(client, scope, attemptId);
+      const parsed = attemptRowSchema.safeParse(fresh);
+      if (parsed.success && parsed.data.status === "confirmed") {
+        const subRow = await subscriptionsRepo.getSubscription(
+          client,
+          scope,
+          parsed.data.subscription_id,
+        );
+        return { attempt: parsed.data, subscription: subRow };
+      }
+      throw conflict();
+    }
+    await subscriptionsRepo.cancelSubscription(
+      client,
+      scope,
+      attempt.data.subscription_id,
+    );
+    const subRow = await subscriptionsRepo.getSubscription(
+      client,
+      scope,
+      attempt.data.subscription_id,
+    );
+    const parsed = attemptRowSchema.safeParse(confirmed);
+    if (!parsed.success) throw new Error("malformed attempt row");
+    return { attempt: parsed.data, subscription: subRow };
+  });
 }
