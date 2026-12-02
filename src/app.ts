@@ -5,7 +5,13 @@ import ordersRouter from "./routes/orders";
 // their client-error status, anything else → 500, generic bodies only.
 // Replaces Express's default HTML error page, which leaks stack traces and
 // filesystem paths when NODE_ENV is unset.
-const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
+const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
+  // Review carry O3: if headers are already out, delegate to Express rather
+  // than writing a second response.
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
   const known: Record<string, number> = {
     "entity.parse.failed": 400,
     "entity.too.large": 413,
