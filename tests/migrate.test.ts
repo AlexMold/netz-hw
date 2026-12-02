@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Migration runner (D024, schema-migrations delta): ordered application,
 // one transaction per file, tracked versions, re-run is a no-op.
+// D042: a `-- migrate: no-transaction` file (CONCURRENTLY) skips the wrapper.
 const mocks = vi.hoisted(() => ({
   readdir: vi.fn(),
   readFile: vi.fn(),
@@ -113,5 +116,73 @@ describe("runMigrations (D024)", () => {
     expect(statements).toContain("ROLLBACK");
     expect(statements).not.toContain("COMMIT");
     expect(mocks.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs a no-transaction file without BEGIN/COMMIT and records its version", async () => {
+    const sql =
+      "-- migrate: no-transaction\nCREATE INDEX CONCURRENTLY IF NOT EXISTS x ON orders (a, b, c);";
+    mocks.readdir.mockResolvedValue(["005_orders_covering_index.sql"]);
+    mocks.readFile.mockResolvedValue(sql);
+
+    await runMigrations();
+
+    expect(mocks.clientQuery.mock.calls.map((c) => c[0])).toEqual([
+      sql,
+      "INSERT INTO schema_migrations (version) VALUES ($1)",
+    ]);
+    expect(mocks.clientQuery.mock.calls[1]?.[1]).toEqual([
+      "005_orders_covering_index.sql",
+    ]);
+    expect(mocks.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failing no-transaction file records no version and issues no ROLLBACK", async () => {
+    mocks.readdir.mockResolvedValue(["005_orders_covering_index.sql"]);
+    mocks.readFile.mockResolvedValue(
+      "-- migrate: no-transaction\nCREATE INDEX CONCURRENTLY boom;",
+    );
+    mocks.clientQuery.mockImplementation(async (sql: string) => {
+      if (String(sql).includes("boom")) throw new Error("concurrent build failed");
+      return { rows: [] };
+    });
+
+    await expect(runMigrations()).rejects.toThrow("concurrent build failed");
+
+    const statements = mocks.clientQuery.mock.calls.map((c) => String(c[0]));
+    expect(statements).not.toContain("BEGIN");
+    expect(statements).not.toContain("ROLLBACK");
+    expect(
+      statements.some((s) => s.startsWith("INSERT INTO schema_migrations")),
+    ).toBe(false);
+    expect(mocks.release).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The real files, not mocks: CONCURRENTLY needs the directive and exactly
+// one statement per file (node-pg would wrap multi-statement text in an
+// implicit transaction).
+describe("shipped concurrent index migrations (D042)", () => {
+  const dir = path.resolve(process.cwd(), "db", "migrations");
+  const create = "005_orders_covering_index.sql";
+  const drop = "006_drop_superseded_index.sql";
+
+  it.each([create, drop])("%s carries the directive and one statement", (file) => {
+    const sql = readFileSync(path.join(dir, file), "utf8");
+    expect(sql.startsWith("-- migrate: no-transaction")).toBe(true);
+    const statements = sql
+      .split("\n")
+      .filter((l) => l.trim().length > 0 && !l.trimStart().startsWith("--"));
+    expect(statements).toHaveLength(1);
+    expect(statements[0]?.endsWith(";")).toBe(true);
+    expect(sql).toContain("CONCURRENTLY");
+  });
+
+  it("creates the covering index and drops the superseded one", () => {
+    expect(readFileSync(path.join(dir, create), "utf8")).toContain(
+      "CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_merchant_status_id_idx ON orders (merchant_id, status, id)",
+    );
+    expect(readFileSync(path.join(dir, drop), "utf8")).toContain(
+      "DROP INDEX CONCURRENTLY IF EXISTS orders_merchant_status_idx",
+    );
   });
 });

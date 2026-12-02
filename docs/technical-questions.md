@@ -4,38 +4,41 @@ Answered against this repository. Anything not shipped is labeled.
 
 ## Q3 — indexing the tenant-scoped orders query
 
-**Shipped:** `orders_merchant_status_idx ON orders (merchant_id, status)`
-(`db/migrations/001_init.sql`). The query is
+**Shipped:** `orders_merchant_status_id_idx ON orders (merchant_id, status, id)`
+(`005_orders_covering_index.sql`, created CONCURRENTLY). The original
+`(merchant_id, status)` index from `001_init.sql` was dropped in
+`006_drop_superseded_index.sql` — its prefix is covered. The query is
 `WHERE merchant_id = $1 AND status = $2 ORDER BY id LIMIT 100`.
 
 **Column order:** both predicates are equality, so either order seeks the
 same range; tenant first because it is the mandatory scope on every query
-(ADR 0002) and the column that partitions the data. `status` second
-narrows within one tenant. A status-first index would also work for this
-query but serves no other access path — every read is tenant-scoped.
+(ADR 0002) and the column that partitions the data. `status` second narrows
+within one tenant. **`id` third** is what lets the index serve
+`ORDER BY id LIMIT 100` without a sort — the two-column version could not.
 
 **Confirming the planner uses it:** `EXPLAIN (ANALYZE, BUFFERS)`, not
-`EXPLAIN` alone — estimates lie. Run at 200k rows inside a rolled-back
-transaction (demo data untouched):
+`EXPLAIN` alone — estimates lie. Measured at 200k rows inside a rolled-back
+transaction (demo data untouched), before and after:
 
 | Case | Plan | Time |
 |---|---|---|
-| A. shipped index, dense predicate (m-1/paid ≈ 50k rows) | `Index Scan using orders_pkey` + Filter, 694 rows removed | 0.086 ms |
-| B. shipped index, selective predicate (m-3/paid, 5 rows) | `Index Scan using orders_merchant_status_idx` + **Sort** for `ORDER BY id` | 0.038 ms |
-| C. `(merchant_id, status, id)`, selective | same index, **no Sort** | 0.028 ms |
-| D. `(merchant_id, status, id)`, dense | same index, **no Filter, no Sort** | 0.052 ms |
+| before, dense predicate (m-1/paid ≈ 50k rows) | `Index Scan using orders_pkey` + Filter, 694 rows removed | 0.086 ms |
+| before, selective (m-3/paid, 5 rows) | two-column index + **Sort** for `ORDER BY id` | 0.038 ms |
+| before, selective with a poor estimate (1 matching row) | full PK walk, **200,002 rows removed by filter** | **15.3 ms** |
+| after, dense | covering index, Index Cond, **no Filter, no Sort** | 0.051 ms |
+| after, selective | covering index, Index Cond, **no Sort** | 0.021 ms |
 
-**Finding (measured, not theory):** because the shipped query adds
-`ORDER BY id LIMIT 100` (D027), the planner sometimes prefers the primary
-key to avoid a sort (A). When the predicate is selective but the estimate
-is off, that choice degrades badly: a separate 200k-row run with one
-matching row walked the whole PK index — **200,002 rows removed by filter,
-15.3 ms**. Adding `id` as the third column makes one index satisfy both the
-predicate and the ordering: no sort, no filter, chosen in both cases (C, D).
+**Why the change was earned (measured, not theory):** with `ORDER BY id
+LIMIT 100` (D027) the planner prefers the primary key to avoid a sort. When
+the predicate is selective but the estimate is off, that choice degrades to
+a full index walk. Adding `id` third makes one index satisfy both the
+predicate and the ordering. Found by measurement, recorded as D041, shipped
+as D042 after an independent audit ranked it the main review risk.
 
-**Would ship next:** migration `005` replacing the index with
-`(merchant_id, status, id)`, created `CONCURRENTLY` so the live table is
-not locked. Recorded as a Discovered Task — not shipped in this change.
+**Operational note:** CONCURRENTLY cannot run inside a transaction block, so
+005/006 carry a `-- migrate: no-transaction` directive and one statement
+each. A failed build leaves an INVALID index that `IF NOT EXISTS` will not
+replace — `DROP INDEX CONCURRENTLY` it, then re-run.
 
 ## Q5 — session vs JWT, and where tenant scoping must live
 

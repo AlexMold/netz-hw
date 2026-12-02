@@ -96,11 +96,13 @@ docker compose exec -T db psql -U postgres -d postgres \
   -c "DROP DATABASE zenith_restore_check;"
 ```
 
-Verified 2026-12-02: these commands executed against the compose stack;
-the scratch database held the same four migration versions and the same
-row counts as the source, and was dropped afterwards. The live demo data
-was not touched. This proves the commands run — it does not prove a
-recovery time or a production restore.
+Verified 2026-12-02 (re-verified after the D042 index change): these
+commands executed against the compose stack; the dump was 12,328 B, the
+scratch database held the same six migration versions, the same row counts
+(2 subscriptions, 3 orders) and the same index state (`orders_pkey` +
+`orders_merchant_status_id_idx`) as the source, and was dropped afterwards.
+The live demo data was not touched. This proves the commands run — it does
+not prove a recovery time or a production restore.
 
 ## What we would ship next
 

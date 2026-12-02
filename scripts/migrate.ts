@@ -26,18 +26,22 @@ export async function runMigrations(only?: string[]): Promise<void> {
     if (applied.has(file)) continue;
     if (only && !only.includes(file)) continue;
     const sql = await readFile(path.join(dir, file), "utf8");
+    // CONCURRENTLY cannot run inside a transaction block, and node-pg sends
+    // multi-statement text as one implicit transaction — so a directive file
+    // holds exactly one statement and skips the wrapper (D042).
+    const noTransaction = sql.startsWith("-- migrate: no-transaction");
     const client = await pool.connect();
     try {
-      await client.query("BEGIN");
+      if (!noTransaction) await client.query("BEGIN");
       await client.query(sql);
       await client.query(
         "INSERT INTO schema_migrations (version) VALUES ($1)",
         [file],
       );
-      await client.query("COMMIT");
+      if (!noTransaction) await client.query("COMMIT");
       console.log(`applied ${file}`);
     } catch (err) {
-      await client.query("ROLLBACK");
+      if (!noTransaction) await client.query("ROLLBACK");
       throw err;
     } finally {
       client.release();

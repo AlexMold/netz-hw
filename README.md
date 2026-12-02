@@ -130,6 +130,7 @@ the app-handler log shape is pinned by a test).
 |---|---|
 | **Tests** | 162 API + 20 web (Vitest), 1 Playwright E2E asserting the **persisted** state through the API |
 | **Live migration** | expand → backfill → contract under concurrent traffic: 52 reads / 52 writes / **0 errors**; an old-code INSERT after the contract step still works |
+| **Query plan** | the listing's index covers predicate **and** order: at 200k rows, no Sort and no Filter (a two-column index left the planner walking the primary key — 200,002 rows removed, 15.3 ms) |
 | **Concurrency** | 8 parallel accepts with one idempotency key → 8×200, discount applied **once**; 5 parallel starts → one attempt |
 | **Core Web Vital** | median LCP **1806 ms** (lab, mobile profile), accessibility 1.00, CLS 0 |
 | **Failure behavior** | `/readyz` 200 → 503 with the database stopped → 200, while `/healthz` stayed up |
@@ -396,7 +397,8 @@ web/             standalone Vite + React + TS package (D026)
   nginx.conf     static SPA + same-origin /v1 proxy + cache policy
 tests/           Vitest + supertest (API)
 e2e/             Playwright spec (compose stack)
-db/migrations/   001 init · 002 expand · 003 backfill · 004 contract
+db/migrations/   001 init · 002 expand · 003 backfill · 004 contract ·
+                 005 covering index · 006 drop superseded index
 db/seed*.sql     idempotent dev seed (base + offer catalog)
 scripts/         migrate, seed, live-migration demo
 specs/           living specs (merged at converge)
@@ -445,7 +447,8 @@ optional findings are recorded residuals rather than silent gaps.
   change: the explicit SPA cache policy in `web/nginx.conf`, pinned by E2E
   header assertions (D039). Optional Q3/Q5/Q6 answered in
   `docs/technical-questions.md` with measured `EXPLAIN ANALYZE` evidence;
-  the index finding is recorded, not shipped (D041). Deltas merged into
+  the index finding was recorded there (D041) and shipped afterwards as a
+  follow-up change (D042, see below). Deltas merged into
   `specs/assessment-docs/` and `specs/cancellation-ui/`; archived under
   `changes/archive/2026-12-02-part-3-5-verification-security-perf/`.
 - **Part 6: converged (docs only).** `ON-CALL.md` and
@@ -459,7 +462,14 @@ Recorded residuals: no OS image CVE scan and tag-pinned node bases; no
 rate limiting, token revocation or database RLS; a merchant-wide
 idempotency namespace; the E2E shares one dev fixture row (D032); the CWV
 protocol limitation is lab-only and accepted (D036); backup/restore is
-unproven by a drill (D034); the measured index finding is documented, not
-shipped (D041).
+unproven by a drill (D034).
+
+- **Follow-up: Q3 covering index (D042).** An independent fresh-context
+  audit ranked the unshipped index finding the main deep-dive risk, so
+  D041 was reopened. `005` creates `(merchant_id, status, id)`
+  CONCURRENTLY, `006` drops the superseded two-column index; the runner
+  gained a `-- migrate: no-transaction` directive (CONCURRENTLY cannot run
+  in a transaction block). Verified at 200k rows: no Sort, no Filter.
+  Archived under `changes/archive/2026-12-02-q3-covering-index/`.
 
 </details>

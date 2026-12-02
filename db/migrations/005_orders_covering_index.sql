@@ -1,0 +1,11 @@
+-- migrate: no-transaction
+-- D042: covering index for the tenant-scoped orders listing. The shipped
+-- query filters merchant_id + status and orders by id with LIMIT 100; a
+-- (merchant_id, status) index forces a sort, and the planner may prefer the
+-- primary key instead (measured: 200,002 rows removed by filter, 15.3 ms).
+-- CONCURRENTLY avoids a write lock on a live table. It cannot run inside a
+-- transaction block, so this file holds exactly one statement and the
+-- runner skips BEGIN/COMMIT for it.
+-- Known limit: a failed build leaves an INVALID index that IF NOT EXISTS
+-- will not replace — DROP INDEX CONCURRENTLY it, then re-run.
+CREATE INDEX CONCURRENTLY IF NOT EXISTS orders_merchant_status_id_idx ON orders (merchant_id, status, id);
