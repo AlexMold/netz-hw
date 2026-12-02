@@ -30,12 +30,17 @@ router.get("/orders", requireAuth, async (req, res, next) => {
     }
     res.json({ orders: validated.data });
   } catch (err) {
-    // DB/driver failures: generic 500, details server-side only (D007).
+    // DB/driver failures: generic 500. Log the message only — never the
+    // whole driver error: detail/query fields can carry row values (S4;
+    // becomes live on Part 2 write paths).
     if (res.headersSent) {
       next(err);
       return;
     }
-    console.error(err);
+    console.error(
+      "orders query failed",
+      err instanceof Error ? err.message : "unknown error",
+    );
     res.status(500).json({ error: "internal error" });
   }
 });

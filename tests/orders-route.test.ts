@@ -129,6 +129,8 @@ describe("GET /v1/orders (orders-api spec)", () => {
     expect(res.body).toEqual({ error: "internal error" });
     expect(res.text).not.toContain("relation");
     expect(res.text).not.toContain("orders does not exist");
+    // Server-side logging clause pinned (review F3).
+    expect(console.error).toHaveBeenCalled();
   });
 
   it("fails closed on a malformed row (wrong type), leaking no data", async () => {
@@ -141,6 +143,7 @@ describe("GET /v1/orders (orders-api spec)", () => {
     expect(res.status).toBe(500);
     expect(res.body).toEqual({ error: "internal error" });
     expect(res.text).not.toContain("o-1");
+    expect(console.error).toHaveBeenCalled();
   });
 
   it("fails closed on a row with an unknown status", async () => {
@@ -162,5 +165,17 @@ describe("GET /v1/orders (orders-api spec)", () => {
       .get("/v1/orders?status=paid")
       .set("Authorization", `Bearer ${await token()}`);
     expect(res.status).toBe(500);
+  });
+
+  it("fails closed on a float total_cents (integer clause, review T6)", async () => {
+    listOrdersMock.mockResolvedValue([
+      { id: "o-1", total_cents: 12.5, status: "paid" },
+    ]);
+    const res = await request(createApp())
+      .get("/v1/orders?status=paid")
+      .set("Authorization", `Bearer ${await token()}`);
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: "internal error" });
+    expect(res.text).not.toContain("12.5");
   });
 });
