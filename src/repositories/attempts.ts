@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import { type SubscriberScope, assertSubscriberScope } from "./scope";
 
 export async function createAttempt(
-  pool: Pool,
+  pool: Pool | PoolClient,
   scope: SubscriberScope,
   attemptId: string,
   subscriptionId: string,
@@ -19,7 +19,7 @@ export async function createAttempt(
 }
 
 export async function getAttempt(
-  pool: Pool,
+  pool: Pool | PoolClient,
   scope: SubscriberScope,
   attemptId: string,
 ): Promise<unknown | null> {
@@ -35,7 +35,7 @@ export async function getAttempt(
 // One open attempt per subscription (started or offer_accepted; the final
 // states confirmed/abandoned are closed).
 export async function getOpenAttempt(
-  pool: Pool,
+  pool: Pool | PoolClient,
   scope: SubscriberScope,
   subscriptionId: string,
 ): Promise<unknown | null> {
@@ -52,7 +52,7 @@ export async function getOpenAttempt(
 }
 
 export async function getAttemptByKey(
-  pool: Pool,
+  pool: Pool | PoolClient,
   scope: SubscriberScope,
   key: string,
 ): Promise<unknown | null> {
@@ -113,7 +113,7 @@ export async function confirmAttempt(
 // acceptance timestamp lives inside the outcome (acceptedAt) — no extra
 // column needed.
 export async function listAcceptedOutcomes(
-  pool: Pool,
+  pool: Pool | PoolClient,
   scope: SubscriberScope,
   subscriptionId: string,
 ): Promise<unknown[]> {

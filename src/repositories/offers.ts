@@ -1,8 +1,10 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 // Offer catalog is merchant-scoped (D010); reads bind merchant_id always.
+// Reads accept a transaction client too (Pool | PoolClient) so services can
+// read consistently inside withTransaction.
 export async function listActiveOffers(
-  pool: Pool,
+  pool: Pool | PoolClient,
   merchantId: string,
 ): Promise<unknown[]> {
   if (typeof merchantId !== "string" || !merchantId.trim()) {
@@ -19,7 +21,7 @@ export async function listActiveOffers(
 }
 
 export async function getOffer(
-  pool: Pool,
+  pool: Pool | PoolClient,
   merchantId: string,
   offerId: string,
 ): Promise<unknown | null> {
@@ -33,4 +35,19 @@ export async function getOffer(
     [merchantId.trim(), offerId],
   );
   return rows[0] ?? null;
+}
+
+// Plan catalog for the downgrade eligibility check (D019).
+export async function listPlans(
+  pool: Pool | PoolClient,
+  merchantId: string,
+): Promise<unknown[]> {
+  if (typeof merchantId !== "string" || !merchantId.trim()) {
+    throw new Error("listPlans requires a non-empty merchantId");
+  }
+  const { rows } = await pool.query(
+    "SELECT id, price_cents, is_active FROM plans WHERE merchant_id = $1",
+    [merchantId.trim()],
+  );
+  return rows;
 }

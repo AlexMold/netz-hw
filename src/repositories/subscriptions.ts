@@ -6,7 +6,7 @@ import { type SubscriberScope, assertSubscriberScope } from "./scope";
 // parameterization only.
 
 export async function getSubscription(
-  pool: Pool,
+  pool: Pool | PoolClient,
   scope: SubscriberScope,
   id: string,
 ): Promise<unknown | null> {
@@ -31,7 +31,7 @@ export async function lockSubscription(
 ): Promise<unknown | null> {
   const s = assertSubscriberScope(scope);
   const { rows } = await client.query(
-    `SELECT id, status, plan_id, discount_percent, paused_until
+    `SELECT *
        FROM subscriptions
       WHERE merchant_id = $1 AND subscriber_id = $2 AND id = $3
       FOR UPDATE`,

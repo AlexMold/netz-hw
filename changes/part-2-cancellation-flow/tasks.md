@@ -45,8 +45,9 @@ Done 2026-12-02: 13 repo tests (90 total green). Adjustments recorded: scope gua
 - [ ] gates green · domain pure + repositories scoped · human review before continuing
 
 ### 7. Service: start cancellation + eligible offers — risk: normal, size: M
-- [ ] Add `src/services/cancellation.ts`: startCancellation (one open attempt per subscription, returns attempt + subscription snapshot), getEligibleOffers (loads subscription/history/catalog, calls domain eligibility). Unit tests with mocked repos.
-Acceptance: repeat start returns the existing open attempt (no duplicate) · offers come only from the pure eligibility fn · scope enforced end-to-end (tests) · Verify: `npm test -- cancellation-service && gates` · Depends: 4, 5, 6 · Files: `src/services/cancellation.ts`, `tests/cancellation-service.test.ts`
+- [x] Add `src/services/cancellation.ts`: startCancellation (one open attempt per subscription, returns attempt + subscription snapshot), getEligibleOffers (loads subscription/history/catalog, calls domain eligibility). Unit tests with mocked repos.
+Acceptance: repeat start returns the existing open attempt (no duplicate) · offers come only from the pure eligibility fn · scope enforced end-to-end (tests) · Verify: `npm test -- cancellation-service && gates` · Depends: 4, 5, 6 · Files: `src/services/cancellation.ts`, `tests/cancellation-service.test.ts`, `src/errors.ts`, `src/validation.ts` (row schemas), `src/repositories/offers.ts` (listPlans, Pool|PoolClient reads)
+Done 2026-12-02: 9 service tests (99 total green). Read signatures widened to Pool|PoolClient for in-transaction consistency; typed AppError maps to generic client messages.
 
 ### 8. Service: idempotent accept (D008/D020) — risk: high, size: M
 - [ ] acceptOffer in the service: one transaction — claim the idempotency-key slot, lockSubscription FOR UPDATE, re-check domain invariant (canAccept), apply the offer effect (pause/downgrade/discount), record outcome snapshot; same key → replay stored outcome; invariant violation → 409; missing key → 400. Unit tests incl. concurrent-duplicate simulation.
