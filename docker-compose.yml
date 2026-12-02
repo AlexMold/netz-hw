@@ -24,7 +24,7 @@ services:
     build: .
     environment:
       DATABASE_URL: postgres://postgres:postgres@db:5432/zenith
-      JWT_SECRET: change-me-dev-only
+      JWT_SECRET: dev-only-placeholder-secret-change-me
       PORT: "3000"
     ports:
       - "127.0.0.1:3000:3000"

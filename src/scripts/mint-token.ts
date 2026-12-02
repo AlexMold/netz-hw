@@ -8,17 +8,22 @@ function flag(name: string): string | undefined {
 }
 
 async function main(): Promise<void> {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("mint-token is a dev-only tool; refusing to run in production");
+  }
   const secret = process.env.JWT_SECRET;
-  if (!secret) throw new Error("JWT_SECRET is not set");
+  if (!secret || secret.length < 32) {
+    throw new Error("JWT_SECRET must be set and at least 32 characters");
+  }
 
-  const merchantId = flag("--merchant");
+  const merchantId = flag("--merchant")?.trim();
   if (!merchantId) {
     console.error(
       "usage: npm run token -- --merchant <id> [--subscriber <id>] [--ttl <seconds>]",
     );
     process.exit(1);
   }
-  const subscriberId = flag("--subscriber");
+  const subscriberId = flag("--subscriber")?.trim();
   const ttl = Number(flag("--ttl") ?? "3600");
   if (!Number.isInteger(ttl) || ttl < 1) {
     throw new Error("--ttl must be a positive integer");

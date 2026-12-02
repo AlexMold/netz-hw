@@ -38,6 +38,12 @@ Review 2026-12-02: DEGRADE — all required rows green, live-verified (`reviews/
 ### 5. JWT auth middleware (subscriber-scoped, extensible) — risk: high, size: M
 - [ ] Add `src/middleware/auth.ts` (jose HS256 verify of `Authorization: Bearer`; required `merchantId` claim; optional `subscriberId`; sets `req.auth`; 401 on any failure), dev-only `src/scripts/mint-token.ts`, and unit tests. Env bootstrap already landed in Fix C4; cover the unset-DATABASE_URL branch here (review F2 carry). Review carries: drop `--passWithNoTests` from the test script (O2), extend biome lint glob to config files (O4), add a 415 guard test (O1).
 Acceptance: valid token → `req.auth = { merchantId, subscriberId? }` · missing header / bad signature / expired / missing merchantId claim → 401 (each covered by a test) · gates green · Verify: `npm test -- auth && npm run typecheck && npm run lint` · Depends: 4 · Files: `src/middleware/auth.ts`, `src/scripts/mint-token.ts`, `tests/auth.test.ts`
+Review 2026-12-02 (4 personas): webperf PASS, code-reviewer DEGRADE, security-auditor DEGRADE, test-engineer BLOCK (F1 handler-never-runs untested, F2 HS256 pin untested, F3 generic body asserted on 1/3 branches — all mutation-proven). Reports: `reviews/task-5-*.md`. Remediation: Fix T2 (cycle 1) below.
+
+### Fix T2 (cycle 1) — task 5 review blocker — risk: normal, size: M
+- [ ] Close the three required test gaps: handler-never-runs spy on every rejection, HS512-with-same-secret → 401 (pins algorithms), generic 401 body asserted on every branch. Batched hardening from optional findings: trim merchantId/subscriberId (whitespace-only scope rejected), case-insensitive Bearer (RFC 7235), JWT_SECRET min 32 chars (auth + minter + placeholders updated), minter refuses NODE_ENV=production. New edge tests: empty/whitespace merchantId, string exp, non-string subscriberId dropped, lowercase bearer, short-secret guard.
+Acceptance: the reviewer's mutation probes now fail (next() after 401; dropping the algorithms pin; leaky bodies) · gates green · Verify: `npm test && npm run typecheck && npm run lint && npm run build` · Depends: 5 · Files: `src/middleware/auth.ts`, `src/scripts/mint-token.ts`, `tests/auth.test.ts`, `tests/bootstrap.test.ts`, `tests/setup.ts`, `.env.example`, `docker-compose.yml`
+Deferred (recorded, not silent): iss/aud + max token lifetime → decide before Part 2 (security F3); README dev-secret warning → task 8 (security F4); single secret resolver → production hardening (code O1).
 
 ### 6. Scope-enforcing orders repository — risk: high, size: S
 - [ ] Add `src/repositories/orders.ts`: `listOrders(scope: { merchantId: string }, status)` — merchantId required by type plus a runtime guard; parameterized SQL only; unit tests with a mocked pool.
@@ -51,7 +57,7 @@ Acceptance: tests prove all four defect classes fixed (injection/invalid input �
 - [ ] gates green · end-to-end against Docker Postgres: minted token → scoped orders; injected status → 400 · human review before continuing
 
 ### 8. BUGS.md + README run section — risk: normal, size: S
-- [ ] Write `BUGS.md` (per defect: what it was / what it caused / the fix — including unvalidated input types, unhandled query rejection, and unvalidated DB output) and `README.md` (run commands: `docker compose up --build` as the one-command path, `npm ci` for reproducibility, `cp .env.example .env` for the local dev path; documented assumptions: status enum, init.sql, auth model; Key Decisions section started).
+- [ ] Write `BUGS.md` (per defect: what it was / what it caused / the fix — including unvalidated input types, unhandled query rejection, and unvalidated DB output) and `README.md` (run commands: `docker compose up --build` as the one-command path, `npm ci` for reproducibility, `cp .env.example .env` for the local dev path; documented assumptions: status enum, init.sql, auth model; Key Decisions section started). Security carry (task-5 F4): warn that compose/.env.example JWT_SECRET is a dev placeholder and must be replaced in any real deployment.
 Acceptance: every fixed defect class documented with cause and fix · run commands work from a clean clone · English only, no brief text or private paths · Verify: manual review + clean-clone smoke · Depends: 7 · Files: `BUGS.md`, `README.md`
 
 ## Testing Strategy

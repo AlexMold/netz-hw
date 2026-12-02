@@ -20,7 +20,15 @@ describe("env bootstrap guards", () => {
     delete process.env.JWT_SECRET;
     vi.resetModules();
     await expect(import("../src/middleware/auth.js")).rejects.toThrow(
-      "JWT_SECRET is not set",
+      "JWT_SECRET",
+    );
+  });
+
+  it("auth middleware throws at import when JWT_SECRET is shorter than 32 chars", async () => {
+    process.env.JWT_SECRET = "too-short";
+    vi.resetModules();
+    await expect(import("../src/middleware/auth.js")).rejects.toThrow(
+      "at least 32",
     );
   });
 });
