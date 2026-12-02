@@ -74,6 +74,23 @@ Observed behavior: the containers stay up after the run (the Docker daemon
 owns them, not the `docker compose up` process Playwright supervises) —
 stop them with `docker compose down` when you are done.
 
+### Demo recording
+
+[docs/demo/cancellation-flow.mp4](docs/demo/cancellation-flow.mp4) — the
+real happy path against the compose stack: start → offers → accept the
+discount → confirm (8.5 s, 1280×720, H.264, 61 kB).
+
+It is recorded by the **same spec and assertions** as the E2E test, in a
+`demo` project that adds only video capture and pacing (`slowMo`) — no
+behavior is staged. Re-record and convert:
+
+```bash
+npm run demo:record
+ffmpeg -y -i "$(find test-results -name video.webm | head -1)" \
+  -c:v libx264 -crf 23 -pix_fmt yuv420p -movflags +faststart -an \
+  docs/demo/cancellation-flow.mp4
+```
+
 ## API contract
 
 | Route | Auth | Behavior |

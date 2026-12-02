@@ -127,4 +127,7 @@ Acceptance: every claim matches the tree and recorded evidence · run commands w
 
 ## Discovered Tasks
 
-(empty until execution finds work the change did not cover)
+### 18. Demo recording of the cancellation flow (user-requested 2026-12-02) — risk: normal, size: S
+- [x] Record the real happy-path flow (start → offers → accept discount → confirm) as a video artifact committed under `docs/demo/`, with a reproducible re-record command and a README link. Approved by the user as an out-of-plan artifact; D033.
+Acceptance: the video shows the real flow against the compose stack (no staged behavior) · frames carry no private/local context · `npm run demo:record` reproduces it · gates stay green · Verify: recorded mp4 + frame inspection + gates
+Done 2026-12-02: a `demo` Playwright project runs the SAME spec and assertions with video capture and slowMo pacing (timing only, no behavior staged); ffmpeg converts the webm to H.264 mp4. Frames inspected before committing: demo subscription data only, no host paths, usernames, or tooling chrome. README links the artifact and the re-record command.

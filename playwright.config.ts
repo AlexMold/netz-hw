@@ -13,7 +13,19 @@ export default defineConfig({
 		baseURL: "http://127.0.0.1:8081",
 		trace: "retain-on-failure",
 	},
-	projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+	projects: [
+		{ name: "chromium", use: { ...devices["Desktop Chrome"] } },
+		{
+			// Demo recording (D033): the SAME spec and assertions, paced for a
+			// human viewer. Only the timing is staged, never the behavior.
+			name: "demo",
+			use: {
+				...devices["Desktop Chrome"],
+				video: { mode: "on", size: { width: 1280, height: 720 } },
+				launchOptions: { slowMo: 1400 },
+			},
+		},
+	],
 	webServer: {
 		command: "docker compose up --build",
 		url: "http://127.0.0.1:8081/",
