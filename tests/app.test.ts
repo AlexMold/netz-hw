@@ -26,4 +26,14 @@ describe("app error handling", () => {
     expect(res.status).toBe(413);
     expect(res.body).toEqual({ error: "payload too large" });
   });
+
+  it("rejects an unsupported charset with a generic 415 (review O1)", async () => {
+    const res = await request(createApp())
+      .post("/v1/orders")
+      .set("Content-Type", "application/json; charset=iso-8859-1")
+      .send('{"a":1}');
+
+    expect(res.status).toBe(415);
+    expect(res.body).toEqual({ error: "unsupported media type" });
+  });
 });
