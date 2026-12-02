@@ -316,9 +316,17 @@ Dockerfile.web   web image (build stage -> unprivileged nginx)
 - **Part 1: converged.** 8 tasks plus remediation cycles; the change is
   archived under `changes/archive/2026-12-02-part-1-orders-fix/` and its
   deltas merged into `specs/`.
-- **Part 2: implementation complete** (tasks 1–18, including the carries
-  and the user-requested demo artifact). Gates green: 138 API tests +
-  20 web tests + 1 Playwright E2E spec. Per D023 the four-persona ship
-  review runs once over the whole change; its reports land in
-  `changes/part-2-cancellation-flow/`. Living specs merge at converge.
-- **Parts 3–6:** not started in this repository yet.
+- **Part 2: converged.** 18 tasks (including the carries and the
+  user-requested demo artifact) plus a ship-review remediation cycle.
+  Ship review: four personas over the whole change, verdict **DEGRADE** —
+  every BLOCK closed and re-verified (code recheck cycle 2: PASS); the
+  remaining optional findings are recorded residuals (no OS image scan,
+  the shared E2E dev row, the lab-only CWV protocol limit accepted in
+  D036). Reports: `changes/archive/2026-12-02-part-2-cancellation-flow/reviews/`.
+  Deltas merged into `specs/` (tenant-auth, orders-api, health,
+  cancellation-flow, cancellation-ui, subscriptions, schema-migrations).
+  ADRs 0003–0005 added. Gates green: 162 API tests + 20 web tests +
+  1 Playwright E2E spec.
+- **Parts 3–5:** not started in this repository yet. **Part 6** (ops docs:
+  ON-CALL.md, backup/restore concept, rollback runbook) is planned after
+  this converge (D034).

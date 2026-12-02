@@ -167,9 +167,27 @@ Evidence: LIVE 6-way same-key probe → 6×200 (1 apply + 5 replays), discount_p
 ### Fix security-recheck observation (cycle 1) — pre-lock status decision race
 - [x] Observation: the pre-lock attempt read decided 409 on status, so a winner committing between the cheap key lookup and that read could reject a same-key duplicate that must replay. Fix: the pre-lock read now ONLY resolves the subscription to lock; every key/status decision happens after the lock, on the fresh row. Guard: a new test where the cheap lookup misses and both reads show the committed winner with the same key → replay 200, no claim, no effect. LIVE 8-way same-key probe after the fix → 8×200, discount applied once. tenant-auth delta now carries the future-iat rule (60s skew) and a future-dated issuance scenario.
 
+### Fix code-recheck F2 (cycle 1) — 23505 replay must bind the path attempt (optional, DEGRADE → fixed)
+- [x] Finding: the unique-violation catch path replayed the key's winner without the attempt-id binding the cheap path already had; a key committing on another attempt could return that attempt's outcome with 200. Fix: the same `id !== attemptId` check in the catch path, mismatch → 409. Guard test added (23505 winner on a-2 for a request on a-1 → 409). Delta gains the "key bound to its attempt" scenario. Commit 6d32e4d. Limits: unit guard only — a live probe of this branch needs a same-key race across two attempts, and the winner's effect makes the second ineligible before the claim (recorded by the reviewer).
+
+### Code-recheck cycle 2 observations (non-blocking, closed before converge)
+- [x] Delta order corrected to the verified code order (lock → re-read → re-check invariant → claim → apply → record); the concurrent scenario now cites both probes (6-way at cycle 1, 8-way after the pre-lock fix); this entry records the 23505 binding fix in tasks.md.
+
 ## Discovered Tasks
 
 ### 18. Demo recording of the cancellation flow (user-requested 2026-12-02) — risk: normal, size: S
 - [x] Record the real happy-path flow (start → offers → accept discount → confirm) as a video artifact committed under `docs/demo/`, with a reproducible re-record command and a README link. Approved by the user as an out-of-plan artifact; D033.
 Acceptance: the video shows the real flow against the compose stack (no staged behavior) · frames carry no private/local context · `npm run demo:record` reproduces it · gates stay green · Verify: recorded mp4 + frame inspection + gates
 Done 2026-12-02: a `demo` Playwright project runs the SAME spec and assertions with video capture and slowMo pacing (timing only, no behavior staged); ffmpeg converts the webm to H.264 mp4. Frames inspected before committing: demo subscription data only, no host paths, usernames, or tooling chrome. README links the artifact and the re-record command.
+
+## Converge (2026-12-02)
+
+All 18 tasks plus the cycle-1 remediation entries are [x]. Full gate suite
+re-run green: typecheck (api + web), lint 48 files, 162 api tests + 20 web
+tests, api build, web build, Playwright E2E. Ship fan-out (4 personas) +
+rechecks: code PASS (cycle 2), test DEGRADE (T6 accepted, D032), security
+DEGRADE (S5 residual recorded), webperf DEGRADE (W3 accepted, D036) →
+aggregate DEGRADE, no open BLOCK. Deltas merged into specs/ (tenant-auth,
+orders-api, health, cancellation-flow, cancellation-ui, subscriptions,
+schema-migrations); ADRs 0003–0005 written and linked from D008/D013/D020/D021.
+This folder is archived to changes/archive/2026-12-02-part-2-cancellation-flow/.
