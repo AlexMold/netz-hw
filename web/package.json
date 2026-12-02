@@ -1,0 +1,29 @@
+{
+	"name": "zenith-web",
+	"version": "0.1.0",
+	"private": true,
+	"description": "Cancellation-save flow UI (standalone package, D026)",
+	"type": "module",
+	"engines": {
+		"node": ">=22"
+	},
+	"scripts": {
+		"dev": "vite",
+		"typecheck": "tsc --noEmit",
+		"build": "vite build",
+		"preview": "vite preview"
+	},
+	"dependencies": {
+		"@xstate/react": "^6.1.0",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
+		"xstate": "^5.33.4"
+	},
+	"devDependencies": {
+		"@types/react": "^19.3.3",
+		"@types/react-dom": "^19.3.0",
+		"@vitejs/plugin-react": "^6.3.1",
+		"typescript": "^7.0.2",
+		"vite": "^8.4.1"
+	}
+}

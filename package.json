@@ -9,8 +9,10 @@
 	"scripts": {
 		"dev": "tsx watch --env-file=.env src/server.ts",
 		"build": "tsc --noEmit false",
-		"typecheck": "tsc --noEmit",
-		"lint": "biome lint src tests vitest.config.mts",
+		"build:web": "npm --prefix web run build",
+		"typecheck": "tsc --noEmit && npm --prefix web run typecheck",
+		"lint": "biome lint src tests vitest.config.mts web/src",
+		"gates": "npm run typecheck && npm run lint && npm test && npm run build && npm run build:web",
 		"test": "vitest run",
 		"token": "tsx --env-file=.env src/scripts/mint-token.ts",
 		"db:migrate": "tsx --env-file=.env scripts/migrate.ts",

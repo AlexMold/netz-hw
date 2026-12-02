@@ -1,5 +1,7 @@
 # One-command isolated startup (D014): `docker compose up --build`.
 # Dev placeholders only — never real secrets.
+x-dev-jwt-secret: &dev-jwt-secret dev-only-placeholder-secret-change-me
+
 services:
   db:
     image: postgres:16-alpine
@@ -20,12 +22,13 @@ services:
 
   api:
     build: .
+    image: zenith-assessment-api
     # Dev stack convenience: migrate + idempotent seed on start, then serve.
     # Production would run migrations as a separate deploy step, never auto-seed.
     command: ["sh", "-c", "node dist/scripts/migrate.js && node dist/scripts/seed.js && node dist/src/server.js"]
     environment:
       DATABASE_URL: postgres://postgres:postgres@db:5432/zenith
-      JWT_SECRET: dev-only-placeholder-secret-change-me
+      JWT_SECRET: *dev-jwt-secret
       PORT: "3000"
     ports:
       - "127.0.0.1:3000:3000"
@@ -41,5 +44,53 @@ services:
       retries: 5
       start_period: 5s
 
+  # Dev-only convenience (D028): mint the subscriber token the web page reads.
+  # Reuses the api image (jose is already installed); never a production path.
+  # Runs once per `docker compose up`; the token lives 24h, then re-run:
+  #   docker compose run --rm dev-token
+  dev-token:
+    image: zenith-assessment-api
+    # Dev-only one-shot: a fresh named volume is root-owned, so the writer
+    # needs root here (the api image itself drops to node). nginx reads 644.
+    user: root
+    environment:
+      NODE_ENV: development # the minter refuses to run under production
+      JWT_SECRET: *dev-jwt-secret
+    command:
+      - sh
+      - -c
+      - >-
+        printf '{"token":"%s"}'
+        "$(node dist/src/scripts/mint-token.js --merchant m-1 --subscriber s-1 --ttl 86400)"
+        > /devtoken/dev-token.json
+    volumes:
+      - devtoken:/devtoken
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: "no"
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    ports:
+      - "127.0.0.1:8081:8080" # loopback only, same posture as the API
+    volumes:
+      - devtoken:/devtoken:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      dev-token:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+
 volumes:
   pgdata:
+  devtoken:
