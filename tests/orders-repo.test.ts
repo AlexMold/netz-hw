@@ -20,6 +20,7 @@ describe("orders repository (D003, orders-api spec)", () => {
     const result = await listOrders({ merchantId: "m-1" }, "paid");
 
     expect(queryMock).toHaveBeenCalledWith(SCOPED_SQL, ["m-1", "paid"]);
+    expect(queryMock).toHaveBeenCalledTimes(1);
     expect(result).toEqual(rows);
   });
 
@@ -30,8 +31,12 @@ describe("orders repository (D003, orders-api spec)", () => {
     await listOrders({ merchantId: "m-1" }, payload);
 
     expect(queryMock).toHaveBeenCalledWith(SCOPED_SQL, ["m-1", payload]);
-    const sql = queryMock.mock.calls.at(0)?.[0] ?? "";
-    expect(sql).not.toContain("OR '1'='1");
+    expect(queryMock).toHaveBeenCalledTimes(1);
+    // Every call must use the static scoped SQL (review F2: an extra
+    // unscoped or interpolated query before/after must fail this test).
+    for (const call of queryMock.mock.calls) {
+      expect(call[0]).toBe(SCOPED_SQL);
+    }
   });
 
   it("trims a padded merchantId before binding", async () => {
@@ -64,7 +69,26 @@ describe("orders repository (D003, orders-api spec)", () => {
   it("rejects a null scope at runtime", async () => {
     // @ts-expect-error null is not a valid scope
     const p = listOrders(null, "paid");
-    await expect(p).rejects.toThrow("merchantId");
+    await expect(p).rejects.toThrow(
+      "listOrders requires a non-empty merchantId scope",
+    );
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects a non-string merchantId without coercing (review N2/F1)", async () => {
+    // @ts-expect-error merchantId must be a string, not a number
+    const p = listOrders({ merchantId: 42 }, "paid");
+    await expect(p).rejects.toThrow(
+      "listOrders requires a non-empty merchantId scope",
+    );
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects an inherited merchantId (review N1: own properties only)", async () => {
+    const scope: { merchantId: string } = Object.create({ merchantId: "m-1" });
+    await expect(listOrders(scope, "paid")).rejects.toThrow(
+      "listOrders requires a non-empty merchantId scope",
+    );
     expect(queryMock).not.toHaveBeenCalled();
   });
 });

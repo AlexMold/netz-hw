@@ -14,7 +14,11 @@ export async function listOrders(
   status: string,
 ): Promise<unknown[]> {
   const merchantId =
-    typeof scope?.merchantId === "string" ? scope.merchantId.trim() : "";
+    scope != null &&
+    Object.hasOwn(scope, "merchantId") &&
+    typeof scope.merchantId === "string"
+      ? scope.merchantId.trim()
+      : "";
   if (!merchantId) {
     throw new Error("listOrders requires a non-empty merchantId scope");
   }
