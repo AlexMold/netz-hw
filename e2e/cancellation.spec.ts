@@ -4,6 +4,11 @@ import { expect, test } from "@playwright/test";
 // One end-to-end flow: start → accept the discount offer → confirm, with the
 // persisted outcome asserted through the API, not only through UI text.
 // Runs against the compose stack (see playwright.config.ts webServer).
+//
+// Fixture limitation (ship test-F4, D032): this spec mutates ONE shared dev
+// row (sub-1) and resets it in beforeAll. Two concurrent runs against one
+// stack interfere — run one at a time. Isolated fixtures would be the
+// production-grade answer.
 
 const SUBSCRIPTION_ID = "sub-1";
 

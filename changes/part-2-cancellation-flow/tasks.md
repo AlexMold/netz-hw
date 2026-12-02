@@ -141,6 +141,29 @@ Evidence: 3 new unit tests (lock-before-check-before-insert order on one client 
 ### Doc corrections from ship observations (cycle 1)
 - [x] D035 logged: the shared config defines no `START` event (D022's enumeration was aspirational; the decision stands). README assumptions now record that the 90-day cooldown is unreachable through the API in this slice (confirm cancels the subscription; the history read filters `offer_accepted` only) — documented, not silently changed.
 
+### Fix T2/T3/T4-F2 (cycle 1) — concurrent same-key accept must replay 200 (required, BLOCK)
+- [x] Finding: 6 parallel accepts with one Idempotency-Key gave 1×200 + 5×409. The loser waited on the subscription lock, then re-checked eligibility against a stale pre-lock attempt snapshot; the 90-day cooldown removed the offer → 409. The existing "concurrent same-key race" test mocked a 23505 the live flow never reaches, so it proved nothing (T3).
+Fix: re-read the attempt AFTER the lock; the fresh row decides replay vs conflict (same key → replayResult, different key on a non-started attempt → 409). The mocked-23505 test stays (it covers the cross-attempt unique race) and 4 new tests cover the real paths.
+Evidence: LIVE 6-way same-key probe → 6×200 (1 apply + 5 replays), discount_percent 20 exactly once, 1 attempt / 1 key. Commit 3414315.
+
+### Fix T2/T4-F3 (cycle 1) — six spec scenarios had no automated test (required, BLOCK)
+- [x] Added: subscription read owned 200 / foreign 404 / malformed-row 500 (tests/app.test.ts, row values never logged); merchant-only 403 on offers, accept, confirm and the read (tests/cancellation-route.test.ts); migration runner ordered application + tracking table + re-run no-op + ROLLBACK on failure (tests/migrate.test.ts, 4 tests); applyPause/applyDowngrade/applyDiscount SQL text + parameter binding + scope-less rejection, and the /readyz probe SQL `SELECT 1` (tests/repos.test.ts). Gates: 160 api + 20 web tests.
+
+### Fix S3-F1/F2/F4 (cycle 1) — auth and idempotency hardening (optional, DEGRADE → fixed)
+- [x] F1: a future `iat` shrank exp−iat and bypassed the 24h cap → reject iat beyond a 60s skew allowance; LIVE +30d → 401, +30s → 200; 2 new auth tests. F2: a 23505 whose winner is outside this subscriber's scope (merchant-wide key namespace) answered 500 → now a generic 409; test added. The schema alternative (subscriber_id in the unique index) was NOT taken: it would contradict D020 and needs a superseding row. F4: the cheap replay path ignored the path attempt id → 409 when the key's attempt differs; test added. Commit 3414315.
+
+### Fix S5-F3 (cycle 1) — base image pinning (optional, DEGRADE → partially fixed)
+- [x] Dockerfile.web runtime base pinned by digest (nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56a…); image rebuilt and the page verified 200. `npm audit` re-run and recorded: 0 vulnerabilities in the root tree and in web/. NOT done: an OS-image scan (no scanner in this toolchain) and digest-pinning the node:22-alpine build bases — recorded as residual, "would ship next".
+
+### Disposition: test-F4 (optional, DEGRADE) — E2E fixture shares one dev row
+- [x] Recorded, not changed: D032 chose the shared-row reset over an E2E-only seed. Two concurrent `npm run test:e2e` runs against one stack interfere (the reviewer observed a 404 after a parallel reset). The spec is single-worker; cross-process isolation would need dedicated fixtures. Documented here and in the spec comment.
+
+### Disposition: webperf W3 (optional, DEGRADE) — LCP bimodality, sequential before/after
+- [x] Accepted by user decision (D036): the interleaved re-measurement was NOT performed. docs/cwv-measurement.md now records the reviewer's two modes (752 vs 1806/1804 ms), states that the 900 ms gzip delta is confounded with the mode switch, and keeps the independently verified transfer-size reduction. The experimental no-gzip container was removed.
+
+### Delta text correction (ship test-engineer note)
+- [x] The cancellation-flow delta said "claim the slot, lock the subscription row"; the verified code locks FIRST and claims second (pinned by tests). Delta wording corrected to match behavior before the converge merge.
+
 ## Discovered Tasks
 
 ### 18. Demo recording of the cancellation flow (user-requested 2026-12-02) — risk: normal, size: S

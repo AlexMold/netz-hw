@@ -46,13 +46,19 @@ without a database.
 ### Requirement: idempotent accept
 The system SHALL expose `POST /v1/cancellation-attempts/:id/accept` with
 body { offerId } and a REQUIRED `Idempotency-Key` header (opaque, ≤ 128
-chars; missing → 400). Within ONE transaction the service SHALL: claim the
-unique (merchant_id, idempotency_key) slot, lock the subscription row
-(SELECT ... FOR UPDATE), re-check the domain invariant, apply the offer
-effect, and record the outcome snapshot. A retry with the same key SHALL
-replay the stored outcome (200) without re-applying; a different key on an
-already-applied operation SHALL fail 409 via the invariant. An ineligible
-offer SHALL fail 409.
+chars; missing → 400). Within ONE transaction the service SHALL: lock the
+subscription row (SELECT ... FOR UPDATE), re-read the attempt against the
+locked state, claim the unique (merchant_id, idempotency_key) slot, re-check
+the domain invariant, apply the offer effect, and record the outcome
+snapshot. A retry with the same key SHALL replay the stored outcome (200)
+without re-applying — including when a concurrent winner committed while
+the request waited on the lock; a different key on an already-applied
+operation SHALL fail 409 via the invariant. An ineligible offer SHALL fail
+409.
+
+#### Scenario: concurrent same-key duplicate
+- **WHEN** several accepts with the SAME key race on one attempt
+- **THEN** exactly one applies the effect and every other request replays the stored outcome with 200 (verified live: 6 parallel accepts → 6×200, one effect)
 
 #### Scenario: first accept
 - **WHEN** accept arrives with a fresh key and an eligible offer

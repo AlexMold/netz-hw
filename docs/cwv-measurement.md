@@ -73,6 +73,32 @@ from 2706 ms to 1806 ms (**−900 ms, −33%**); the performance score went
 0.96 → 1.00. This is a measured before/after on the same profile and
 window, not an estimate. The fix is four lines in `web/nginx.conf`.
 
+## Known limitation — ship review W3 (accepted, not re-measured)
+
+The ship web-performance reviewer re-ran the shipped build with the same
+tool and profile and observed **two modes**: LCP 752 ms (13:40:05 UTC) and
+1806 / 1804 ms (13:44:19, 13:44:29 UTC). In the low mode the two bootstrap
+reads finish before the first paint, so observed FCP = observed LCP =
+235 ms. The two modes differ by 1054 ms — more than the recorded gzip
+delta (900 ms).
+
+The before/after blocks above were run **sequentially, not interleaved**.
+The recorded delta therefore cannot be fully separated from that mode
+switch. This is a real limitation of the measurement protocol, recorded
+here instead of hidden.
+
+Disposition (user decision 2026-12-02, D036): the interleaved
+re-measurement was **not performed**. The numbers above stand as
+recorded, with this limitation stated. The transfer reduction itself is
+independently verified: 271,294 B uncompressed body vs 99,357 B transfer,
+`Content-Encoding: gzip` on the shipped config.
+
+What we would ship next: interleaved A/B runs (gzip on/off from the same
+image, alternating), more runs per mode, and a report of both modes rather
+than a single median. Also noted by the reviewer (not scored): hashed
+assets carry no `Cache-Control`, so a repeat visit re-downloads ~98 KiB;
+immutable caching for hashed assets is a follow-up, not part of this record.
+
 ## Accessibility audit (same tool)
 
 Lighthouse's accessibility category runs **axe-core**. Score **1.00** in
