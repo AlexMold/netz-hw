@@ -12,20 +12,33 @@ const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
     next(err);
     return;
   }
-  const known: Record<string, number> = {
-    "entity.parse.failed": 400,
-    "entity.too.large": 413,
-    "charset.unsupported": 415,
+  // Known body-parser failures are CLIENT errors: map each to its own
+  // status + generic message (review R2). Anything else fails closed as 500.
+  const known: Record<string, { status: number; message: string }> = {
+    "entity.parse.failed": { status: 400, message: "invalid JSON body" },
+    "entity.too.large": { status: 413, message: "payload too large" },
+    "charset.unsupported": { status: 415, message: "unsupported media type" },
+    "encoding.unsupported": { status: 415, message: "unsupported content encoding" },
+    "request.aborted": { status: 400, message: "request aborted" },
   };
-  const status = known[err?.type] ?? 500;
-  // Never log request bodies (they may carry user input); diagnose 500s only.
-  if (status === 500) console.error(err);
-  const messages: Record<number, string> = {
-    400: "invalid JSON body",
+  const mapped = known[err?.type];
+  // Decompression failures arrive with status 400 and NO type (R2 probe).
+  // Trust middleware-generated 4xx statuses only; everything else → 500.
+  const errStatus = typeof err?.status === "number" ? err.status : 500;
+  const status =
+    mapped?.status ?? (errStatus >= 400 && errStatus < 500 ? errStatus : 500);
+  const generic: Record<number, string> = {
+    400: "invalid request body",
     413: "payload too large",
     415: "unsupported media type",
   };
-  res.status(status).json({ error: messages[status] ?? "internal error" });
+  // Never log request bodies or whole error objects (S4); message only.
+  if (status === 500) {
+    console.error(err instanceof Error ? err.message : "unknown error");
+  }
+  res
+    .status(status)
+    .json({ error: mapped?.message ?? generic[status] ?? "internal error" });
 };
 
 // App factory: tests mount the same app without a listening socket.

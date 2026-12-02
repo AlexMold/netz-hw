@@ -42,4 +42,26 @@ describe("app error handling", () => {
     expect(res.status).toBe(415);
     expect(res.body).toEqual({ error: "unsupported media type" });
   });
+
+  it("maps a bad content-encoding to a generic 400 (review R2)", async () => {
+    const res = await request(createApp())
+      .post("/v1/orders")
+      .set("Content-Type", "application/json")
+      .set("Content-Encoding", "gzip")
+      .send("not-gzip-data");
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: "invalid request body" });
+  });
+
+  it("rejects an unknown content-encoding with a generic 415 (review R2)", async () => {
+    const res = await request(createApp())
+      .post("/v1/orders")
+      .set("Content-Type", "application/json")
+      .set("Content-Encoding", "foo")
+      .send('{"a":1}');
+
+    expect(res.status).toBe(415);
+    expect(res.body).toEqual({ error: "unsupported content encoding" });
+  });
 });

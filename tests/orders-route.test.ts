@@ -129,8 +129,12 @@ describe("GET /v1/orders (orders-api spec)", () => {
     expect(res.body).toEqual({ error: "internal error" });
     expect(res.text).not.toContain("relation");
     expect(res.text).not.toContain("orders does not exist");
-    // Server-side logging clause pinned (review F3).
-    expect(console.error).toHaveBeenCalled();
+    // Server-side logging clause pinned (review F3); message-only shape
+    // pinned too — reverting to console.error(err) fails this assertion.
+    expect(console.error).toHaveBeenCalledWith(
+      "orders query failed",
+      expect.any(String),
+    );
   });
 
   it("fails closed on a malformed row (wrong type), leaking no data", async () => {
@@ -145,7 +149,6 @@ describe("GET /v1/orders (orders-api spec)", () => {
     expect(res.text).not.toContain("o-1");
     expect(console.error).toHaveBeenCalled();
   });
-
   it("fails closed on a row with an unknown status", async () => {
     listOrdersMock.mockResolvedValue([
       { id: "o-1", total_cents: 1200, status: "shipped" },
