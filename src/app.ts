@@ -48,7 +48,7 @@ const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
 export function createApp() {
   const app = express();
   // Liveness probe for the container healthcheck: auth-free, no data, no DB
-  // round-trip (readiness would need a scoped DB check — Part 2 decision).
+  // round-trip. Readiness is the separate /readyz probe below (D016/D027).
   app.get("/healthz", (_req, res) => {
     res.json({ status: "ok" });
   });

@@ -128,6 +128,19 @@ Done 2026-12-02: README rewritten to the shipped state — web quick start (port
 - Determinism: unit tests mock pool/clock (eligibility takes `now` as a
   parameter); E2E uses the seeded stack.
 
+## Remediation — ship review cycle 1
+
+### Fix C2-F1 (cycle 1) — serialize startCancellation (required, BLOCK)
+- [x] Finding: `startCancellation` read the open attempt and inserted on the pool outside a transaction, with no lock and no partial unique index — two concurrent starts could create two open attempts, contradicting the cancellation-flow delta ("at most one open attempt per subscription").
+Fix: one `withTransaction` with `lockSubscription` (SELECT … FOR UPDATE) FIRST, then the open-attempt check and the insert on the same client — the D008 pattern already used by acceptOffer. No new DB constraint (D008 keeps business rules out of constraints).
+Evidence: 3 new unit tests (lock-before-check-before-insert order on one client + BEGIN/COMMIT; ROLLBACK + release on insert failure; a later start returns the committed attempt, never a second insert). The 4 existing start tests moved from `getSubscription` to `lockSubscription` because the delta requires the serialized path — a spec-based change, not a tweak to pass. LIVE concurrency probe on the compose stack: 5 parallel POST starts → all 200, all the same attempt id, `count(*) = 1` open attempt in the DB (35 ms elapsed). Gates green afterwards.
+
+### Fix C7-F2 (cycle 1) — stale liveness comment (optional, DEGRADE)
+- [x] Finding: the comment above `/healthz` still called readiness a "Part 2 decision" while `/readyz` sits four lines below. Fix: the comment now points at `/readyz` (D016/D027).
+
+### Doc corrections from ship observations (cycle 1)
+- [x] D035 logged: the shared config defines no `START` event (D022's enumeration was aspirational; the decision stands). README assumptions now record that the 90-day cooldown is unreachable through the API in this slice (confirm cancels the subscription; the history read filters `offer_accepted` only) — documented, not silently changed.
+
 ## Discovered Tasks
 
 ### 18. Demo recording of the cancellation flow (user-requested 2026-12-02) — risk: normal, size: S

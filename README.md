@@ -269,6 +269,13 @@ Full ledger: [docs/decision-log.md](docs/decision-log.md).
 - **The UI keeps its own effect projection** (D030) for the optimistic
   render; the server remains authoritative and the UI reconciles after a
   successful accept.
+- **The 90-day cooldown is implemented and unit-tested, but unreachable
+  through the API in this slice.** Confirming cancels the subscription and
+  nothing reactivates it, so a second attempt on the same subscription
+  cannot start; the history read also filters `offer_accepted` attempts
+  only, so a confirmed attempt's outcome would not count toward the
+  cooldown. Recorded honestly rather than silently changed (ship-review
+  observation).
 
 What we would ship next: secret rotation (kid/JWKS), rate limiting,
 keyset pagination, the pause-resume job, a real session/login for the web,
