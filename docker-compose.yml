@@ -1,5 +1,5 @@
-# Local infrastructure. The api service joins at the containerization step;
-# `docker compose up --build` is the one-command isolated path (D014).
+# One-command isolated startup (D014): `docker compose up --build`.
+# Dev placeholders only — never real secrets.
 services:
   db:
     image: postgres:16-alpine
@@ -19,6 +19,18 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/zenith
+      JWT_SECRET: change-me-dev-only
+      PORT: "3000"
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
 
 volumes:
   pgdata:
