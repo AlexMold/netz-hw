@@ -60,6 +60,10 @@ operation SHALL fail 409 via the invariant. An ineligible offer SHALL fail
 - **WHEN** several accepts with the SAME key race on one attempt
 - **THEN** exactly one applies the effect and every other request replays the stored outcome with 200 (verified live: 6 parallel accepts → 6×200, one effect)
 
+#### Scenario: key bound to its attempt
+- **WHEN** a request replays a recorded key but names a DIFFERENT attempt id in the path (on the cheap replay path or after a unique-violation race)
+- **THEN** the response is 409; the stored outcome of another attempt is never returned
+
 #### Scenario: first accept
 - **WHEN** accept arrives with a fresh key and an eligible offer
 - **THEN** the effect is applied once, the outcome is stored, and the response is 200 with the outcome

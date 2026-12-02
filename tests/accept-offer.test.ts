@@ -188,6 +188,17 @@ describe("acceptOffer — idempotency layer 1 (key slot)", () => {
     ).rejects.toMatchObject({ status: 409 });
     expect(mocks.applyDiscount).not.toHaveBeenCalled();
   });
+
+  it("23505 winner on ANOTHER attempt is a 409, not a replay (ship code-F2)", async () => {
+    mocks.setAcceptance.mockRejectedValue({ code: "23505" });
+    mocks.getAttemptByKey
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...acceptedAttempt, id: "a-2" });
+    await expect(
+      acceptOffer(scope, "a-1", "o-disc", "key-1"),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(mocks.applyDiscount).not.toHaveBeenCalled();
+  });
 });
 
 describe("acceptOffer — first accept applies exactly once", () => {

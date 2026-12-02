@@ -354,7 +354,14 @@ export async function acceptOffer(
     // winner's outcome is the replay source.
     if ((err as { code?: string }).code === "23505") {
       const winner = await attemptsRepo.getAttemptByKey(pool, scope, validKey);
-      if (winner != null) return replayResult(winner);
+      if (winner != null) {
+        // Same binding as the cheap replay path (ship code-F2): the key must
+        // belong to the attempt named in the path, never another attempt.
+        const winnerParsed = attemptRowSchema.safeParse(winner);
+        if (!winnerParsed.success) throw new Error("malformed attempt row");
+        if (winnerParsed.data.id !== attemptId) throw conflict();
+        return replayResult(winner);
+      }
       // The key is unique per MERCHANT (D020) while the lookup is subscriber-
       // scoped: another subscriber of this merchant owns the key. Answer a
       // generic conflict — never a 500, never another subscriber's row

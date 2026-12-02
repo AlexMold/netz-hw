@@ -67,11 +67,15 @@ the lab profile used. CLS 0 and TBT 0 in every run.
 ## What the measurement changed
 
 The first three runs exposed a real defect in the web serving config: the
-JS bundle was transferred **uncompressed** (271,550 B). Enabling nginx
-`gzip` for text assets cut the transfer to 99,357 B and the median LCP
-from 2706 ms to 1806 ms (**−900 ms, −33%**); the performance score went
+JS bundle was transferred **uncompressed** — Lighthouse `transferSize`
+271,550 B (response body 271,294 B; `transferSize` includes headers).
+Enabling nginx `gzip` for text assets cut the transfer to 99,357 B by the
+same Lighthouse measure (99,033 B body by `curl`) and the median LCP from
+2706 ms to 1806 ms (**−900 ms, −33%**); the performance score went
 0.96 → 1.00. This is a measured before/after on the same profile and
 window, not an estimate. The fix is four lines in `web/nginx.conf`.
+Both transfer figures are reported so the Lighthouse and `curl` numbers
+reconcile (ship code-review observation).
 
 ## Known limitation — ship review W3 (accepted, not re-measured)
 
