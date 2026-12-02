@@ -14,7 +14,9 @@
 	},
 	"include": [
 		"src",
+		"tests",
 		"vite.config.ts",
+		"vitest.config.mts",
 		"../src/domain/cancellation-machine.ts"
 	]
 }
