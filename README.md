@@ -60,6 +60,20 @@ Note: `JWT_SECRET` must be at least 32 characters (HS256 key-strength
 guard). A stale `.env` from an earlier commit fails fast at import —
 re-copy from `.env.example`.
 
+### End-to-end test
+
+```bash
+npx playwright install chromium   # once per machine
+npm run test:e2e                  # starts the compose stack, or reuses a running one
+```
+
+One spec: start → accept the discount offer → confirm, asserting the
+persisted subscription state through the API, not only through UI text.
+It resets the seeded demo subscription first, so the run is repeatable.
+Observed behavior: the containers stay up after the run (the Docker daemon
+owns them, not the `docker compose up` process Playwright supervises) —
+stop them with `docker compose down` when you are done.
+
 ## API contract
 
 | Route | Auth | Behavior |
