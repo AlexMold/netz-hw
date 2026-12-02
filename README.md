@@ -1,12 +1,19 @@
-# Orders API — a multi-tenant commerce slice
+# Multi-tenant commerce slice — orders API + cancellation-save flow
 
-Part 1 of the full-stack assessment: the provided orders handler is fixed
-and rebuilt on a tenant-safe foundation (JWT auth, scope-enforcing
-repository, validated boundaries). The original buggy module is preserved
-as the first commit; the fix landed incrementally on top. Per-defect
-documentation: [BUGS.md](BUGS.md). Parts 2–6 (cancellation-save flow,
-pipeline debug, verification, security/perf, ops docs) build on this
-foundation — see Status below.
+A slice of a multi-tenant commerce platform, built in two parts:
+
+- **Part 1** — the provided orders handler is fixed and rebuilt on a
+  tenant-safe foundation (JWT auth, scope-enforcing repository, validated
+  boundaries). The original buggy module is preserved as the first commit;
+  the fix landed incrementally on top. Per-defect documentation:
+  [BUGS.md](BUGS.md).
+- **Part 2** — the subscription cancellation-save flow, front to back: a
+  live expand/contract migration, four API actions plus a supporting read,
+  and a React state-machine UI with optimistic accept + rollback, an
+  accessibility pass, one measured Core Web Vital, and a Playwright E2E.
+
+Parts 3–6 (pipeline debug, verification, security/perf, ops docs) build on
+this foundation — see Status below.
 
 ## Quick start (Docker only, one command)
 
@@ -14,11 +21,24 @@ foundation — see Status below.
 docker compose up --build
 ```
 
+- **Web UI: http://localhost:8081** (loopback-only) — the cancellation flow.
+  No manual token step: the page reads a dev token the stack mints itself.
 - API: http://localhost:3000 (loopback-only)
 - Postgres 16: localhost:5432 (loopback-only), seeded with two merchants
 - Liveness: `curl http://localhost:3000/healthz` → `{"status":"ok"}`
+- Readiness: `curl http://localhost:3000/readyz` → `{"status":"ready"}`
+  (503 `{"status":"unavailable"}` when the database does not answer)
 
-Mint a dev token **inside the container** (no host Node needed):
+The dev stack migrates and seeds on start — a documented dev convenience;
+production would run migrations as a separate deploy step and never
+auto-seed.
+
+**Dev token (D028).** A one-shot `dev-token` service mints a 24 h
+subscriber token (`m-1`/`s-1`) into a shared volume that nginx serves as
+`/dev-token.json`; the page fetches it. This is a dev convenience, never a
+production auth path. After 24 h, refresh it with
+`docker compose run --rm dev-token`. For `curl`, mint inside the container
+(no host Node needed):
 
 ```bash
 docker compose exec api node -e "
@@ -43,18 +63,31 @@ curl -H "Authorization: Bearer <token>" \
 
 Seeded data: merchant `m-1` has orders `o-1` (paid) and `o-2` (pending);
 merchant `m-2` has `o-3` (paid). A token for `m-1` never sees `o-3`.
+Subscriptions: `sub-1` (`m-1`/`s-1`, plan `p-1-pro`, 40 days tenure →
+eligible for all three offers) and `sub-2` (`m-2`/`s-2`, 10 days tenure →
+ineligible). The web page shows `sub-1`.
 
 ## Local development
 
 ```bash
-npm ci                      # reproducible install from the lockfile
+npm ci                      # API deps, reproducible from the lockfile
+npm --prefix web ci         # web deps (separate package, D026)
 cp .env.example .env        # dev placeholders; never commit real secrets
 docker compose up -d db     # Postgres only
+npm run db:migrate          # ordered migrations, tracked, re-run is a no-op
+npm run db:seed             # idempotent dev seed (base + offer catalog)
 npm run dev                 # tsx watch on :3000
 npm run token -- --merchant m-1 [--subscriber s-1]   # dev-only minter
 ```
 
-Gates: `npm run typecheck` · `npm run lint` · `npm test` · `npm run build`.
+Web dev server: `npm --prefix web run dev` (Vite on :5173). It proxies
+`/v1` to the API on :3000 and `/dev-token.json` to the compose web service
+on :8081 — so run the stack for the token, or use the composed UI directly.
+
+Gates (one command): `npm run gates` — typecheck (API + web), lint,
+unit/component tests (API + web), API build, web build. Individually:
+`npm run typecheck` · `npm run lint` · `npm test` · `npm run build` ·
+`npm run build:web`.
 
 Note: `JWT_SECRET` must be at least 32 characters (HS256 key-strength
 guard). A stale `.env` from an earlier commit fails fast at import —
@@ -91,104 +124,194 @@ ffmpeg -y -i "$(find test-results -name video.webm | head -1)" \
   docs/demo/cancellation-flow.mp4
 ```
 
+### Live migration demo
+
+```bash
+npm run demo:live-migration
+```
+
+Replays expand → backfill → contract on the dev database while concurrent
+old-code-shaped traffic runs. Ordered steps, evidence and the rollback
+story: [docs/migrations.md](docs/migrations.md). Dev database only.
+
 ## API contract
 
 | Route | Auth | Behavior |
 |---|---|---|
-| `GET /v1/orders?status=<s>` | Bearer JWT | 200 `{orders:[…]}` scoped to the token's merchant; `status` ∈ `pending\|paid\|refunded\|cancelled` |
+| `GET /v1/orders?status=<s>` | Bearer JWT | 200 `{orders:[…]}` scoped to the token's merchant; `status` ∈ `pending\|paid\|refunded\|cancelled`; at most 100 rows, `ORDER BY id` |
+| `GET /v1/subscriptions/:id` | Bearer + `subscriberId` | 200 `{subscription}` (id, plan, status, period dates, `paused_until`, `discount_percent`); 404 for a foreign subscription |
+| `POST /v1/subscriptions/:id/cancellation` | Bearer + `subscriberId` | Start: 200 `{attempt, subscription}`; a repeat start returns the existing open attempt; 409 when the subscription is not active |
+| `GET /v1/cancellation-attempts/:id/offers` | Bearer + `subscriberId` | 200 `{offers:[…]}` — only catalog offers passing the pure domain eligibility rules; 409 on a closed attempt |
+| `POST /v1/cancellation-attempts/:id/accept` | Bearer + `subscriberId` | Body `{offerId}` + **required** `Idempotency-Key` header (opaque, ≤ 128 chars). 200 `{replayed, attempt, outcome}`; same key replays the stored outcome; a different key on an applied operation → 409; missing key → 400 |
+| `POST /v1/cancellation-attempts/:id/confirm` | Bearer + `subscriberId` | 200 `{attempt, subscription}`; state-based idempotent (repeat returns the same result); 409 from confirmed/abandoned |
 | `GET /healthz` | none | 200 `{status:"ok"}` — liveness only, no data, no DB |
+| `GET /readyz` | none | DB `SELECT 1`: 200 `{status:"ready"}` / 503 `{status:"unavailable"}`, no internals |
 
-Errors are generic by design: 400 invalid status / malformed body,
-401 missing or invalid token, 413 oversized body, 415 unsupported
-media type / content encoding, 500 internal error. Error responses never
-carry stack traces, SQL, or row values; logs are message-only by design
-(a driver message can still embed a SQL fragment — recorded limitation).
+**Token contract (D001/D018).** HS256; required `iss=zenith-api` and
+`aud=subscriber-client`; maximum lifetime `exp − iat ≤ 24 h`;
+`merchantId`/`subscriberId` must match `/^[\w-]{1,64}$/` (zero-width
+characters rejected). Subscriber-scoped endpoints require the
+`subscriberId` claim — a valid merchant-only token gets **403**. Scope is
+derived only from verified claims; client-supplied ids never influence
+data access, and a foreign id is a 404 (no existence leak).
 
-The JWT carries a required `merchantId` claim and an optional
-`subscriberId` claim (headroom for the Part 2 subscriber flow). Scope is
-derived only from verified claims — client-supplied ids are ignored.
+Errors are generic by design: 400 invalid input / missing idempotency key,
+401 missing or invalid token, 403 missing subscriber context, 404 foreign
+resource, 409 state conflict, 413 oversized body, 415 unsupported media
+type / content encoding, 500 internal error. Error responses never carry
+stack traces, SQL, or row values; logs are message-only by design (a
+driver message can still embed a SQL fragment — recorded limitation, and
+the app-handler log shape is pinned by a test).
 
 ## Key Decisions (with tradeoffs)
 
 Full ledger: [docs/decision-log.md](docs/decision-log.md).
 
-1. **Subscriber-scoped signed JWT (HS256), merchantId embedded** (D001).
-   Stateless auth fits the subscriber-started flow and needs no session
-   store. Tradeoff: no kid/JWKS yet — secret rotation requires a restart;
-   iss/aud and a max token lifetime are deferred to the Part 2 auth
-   amendment (recorded, not silent).
+1. **Subscriber-scoped signed JWT (HS256), merchantId embedded** (D001,
+   amended by D018). Stateless auth fits the subscriber-started flow and
+   needs no session store; `iss`/`aud` and a 24 h lifetime cap are now
+   enforced. Tradeoff: no kid/JWKS yet — secret rotation requires a
+   restart.
 2. **Tenant scoping as a structural layer, not route discipline** (D003,
-   D015). Every query goes through a repository that requires `merchantId`
+   D015). Every data query goes through a repository that requires scope
    by type AND a runtime guard; the dependency rule points inward (domain
    knows nothing about express/pg). Tradeoff: more layers than a minimal
    patch — bought deliberately, because the original bug class (missing
    tenant filter) becomes unrepresentable rather than merely reviewed.
+   The readiness probe is the one documented scope-free query (`SELECT 1`
+   touches no tenant row).
 3. **Validate both boundaries, fail closed** (D004, D007). zod at the
    request edge (allowlist) and at the response edge (row shape); a
    malformed row is a 500, never partial data. Tradeoff: a parse cost per
    request (the recorded probe measures the whole request: p50 0.84 ms /
-   p95 1.36 ms; the parse share is not isolated — see tasks.md Evidence)
-   and an extra dependency; schema drift surfaces as an error instead of
-   silent garbage.
-4. **One-command isolated startup via docker compose** (D014). The
-   reviewer path needs only Docker; the runtime image is prod-deps-only,
-   non-root, NODE_ENV=production. Tradeoff: image build time on first
-   start; a mise-based entry point was rejected as an extra prerequisite.
+   p95 1.36 ms; the parse share is not isolated) and an extra dependency;
+   schema drift surfaces as an error instead of silent garbage.
+4. **One-command isolated startup, web included** (D014, D026, D028). The
+   reviewer path needs only Docker; the API image is prod-deps-only and
+   non-root, the web image is unprivileged nginx with a same-origin `/v1`
+   proxy (no CORS). The web app is a standalone package importing the
+   isomorphic machine config across the package root. Tradeoff: image
+   build time on first start, a cross-root import, and a dev-token
+   bootstrap that must never become a production auth path.
 5. **CQRS-lite: reads bypass the service layer** (D011). A listing has no
    domain logic to orchestrate, so the route talks to the repository
    directly — explicitly a first-implementation simplification, commented
-   in the code. Part 2 commands go route → service → domain → repository.
+   in the code. Commands go route → service → domain → repository.
    Tradeoff: two paths to learn; revisited when read logic grows.
+6. **Eligibility as pure domain functions** (D019). Active-only, tenure
+   ≥ 30 days, 90-day cooldown per accepted offer type, a cheaper active
+   plan for downgrade; discount params come from the catalog. Unit-tested
+   at the boundaries (29/30 days, 89/90 days) without a database.
+   Tradeoff: the numbers are documented demo assumptions, not derived
+   from data — a real product would tune them per merchant.
+7. **Two-layer idempotency for accept** (D008, D020). A unique
+   `(merchant_id, idempotency_key)` slot handles transport dedup (same key
+   → replay the stored outcome); the business rule ("no second effect")
+   is a pure domain invariant re-checked under `SELECT … FOR UPDATE` in
+   the same transaction (different key on an applied operation → 409).
+   Tradeoff: two mechanisms to understand, and the row lock serializes
+   concurrent accepts — deliberate, because check-then-act without
+   serialization is exactly the double-discount bug.
+8. **Expand/contract, nullable variant** (D021). 001 pre-feature schema →
+   002 expand (new tables + nullable columns) → 003 backfill → code
+   switch → 004 contract (`SET DEFAULT 0` + `SET NOT NULL`). Tradeoff: a
+   lighter contract step than a status-CHECK migration, chosen because it
+   stays rollback-safe for old code (an INSERT without the new column
+   works via the DEFAULT). Ordered steps, demo evidence and the rollback
+   story: [docs/migrations.md](docs/migrations.md).
+9. **One shared XState config for the lifecycle** (D013, D022, D029).
+   `src/domain/cancellation-machine.ts` is isomorphic: the backend
+   validates transitions statelessly against the persisted status, the
+   frontend runs it as a child actor inside a UI wrapper machine that owns
+   only UI states (loading/error/selecting). Tradeoff: an xstate
+   dependency and a wrapper layer — bought to make backend/frontend state
+   drift impossible instead of merely reviewed.
+10. **Optimistic accept with a server reconcile** (D030). The UI projects
+    the offer effect immediately, keeps a pre-accept snapshot for
+    rollback on 409/500/network, and re-reads the subscription after a
+    200 so the rendered state is server truth. The Idempotency-Key is
+    generated once per logical operation and reused on retry. Tradeoff:
+    the effect projection exists in the client too (documented and
+    tested); a failed reconcile keeps the applied effect and warns rather
+    than rolling back a change the server already persisted.
 
 ## Assumptions and honest mocks
 
 - **Status enum** `pending|paid|refunded|cancelled` is an assumption — the
-  task provides no enum. Documented in the decision log (D007).
-- **`db/init.sql` is a stand-in, not a migration.** It creates the minimal
-  orders table (the provided columns) plus a merchant-first index and
-  two-merchant seed. The real pre-feature schema and the live
-  expand/contract migration arrive in Part 2. The "table is in use"
-  premise is constructed: seed data stands in for live traffic; the
-  concurrent-request simulation is planned for the Part 2 migration demo
-  and has not been performed yet. Premise and performed work are kept
-  separate.
+  task provides no enum (D007).
+- **Eligibility numbers are demo assumptions** (D019): 30-day tenure,
+  90-day cooldown, 20% for 1 cycle, pause 30 days, downgrade to the
+  cheaper seeded plan. Chosen and defended, not measured from data.
+- **The "table is in use" premise is constructed.** Seed data plus
+  simulated concurrent traffic stand in for production load. The demo was
+  performed and its evidence recorded (52 reads / 52 writes / 0 errors,
+  old-code INSERT after contract OK) — premise and performed work are kept
+  separate in [docs/migrations.md](docs/migrations.md).
+- **Pause resume is out of scope (honest mock).** Accepting a pause writes
+  `paused_until`, but nothing un-pauses the subscription when it expires.
+  What we would ship next: a scheduled job (or a lazy check on read) that
+  restores `active` after `paused_until`. No such job exists here.
+- **Pagination is a bound, not a contract.** `LIMIT 100` + `ORDER BY id`
+  (D027) — a documented assumption, no cursor/keyset API yet.
 - **Dev placeholder secrets.** `JWT_SECRET` in compose/.env.example is a
   documented placeholder, not a secret. Any real deployment MUST replace
-  it; the minter refuses to run under NODE_ENV=production.
-- **No pagination yet.** The listing has no LIMIT/ORDER BY — a recorded
-  Part 2 decision, not an oversight.
-- **`/healthz` is liveness only.** Readiness (DB reachability) is a
-  separate Part 2 decision.
+  it; the minter refuses to run under `NODE_ENV=production`.
+- **The dev-token bootstrap is dev-only** (D028). A real deployment needs
+  a login/session flow; serving a minted token as a static file is a demo
+  convenience, and the one-shot writer runs as root only because a fresh
+  named volume is root-owned.
 - **Connection pool ceiling.** The pg pool runs with the driver default
-  (max 10 connections); a concurrency ceiling, not a tuned value — load
-  testing arrives with Part 2.
+  (max 10 connections) — a concurrency ceiling, not a tuned value.
+- **The Core Web Vital number is lab-only.** One LCP measurement, one
+  device profile, simulated throttling, loopback stack; no field data and
+  no INP. Conditions, before/after and limits:
+  [docs/cwv-measurement.md](docs/cwv-measurement.md).
+- **The UI keeps its own effect projection** (D030) for the optimistic
+  render; the server remains authoritative and the UI reconciles after a
+  successful accept.
 
-What we would ship next: real migrations, pagination + stable ordering,
-a readiness probe, secret rotation (kid/JWKS), iss/aud + max token
-lifetime, rate limiting, and pinning the remaining unpinned log-shape
-clauses (recorded in the review reports).
+What we would ship next: secret rotation (kid/JWKS), rate limiting,
+keyset pagination, the pause-resume job, a real session/login for the web,
+field CWV (RUM) including INP, and a tuned pool/load profile.
 
 ## Repository layout
 
 ```
 src/
-  routes/        HTTP handlers (orders)
-  middleware/    requireAuth (JWT), app error handling in app.ts
-  repositories/  scope-enforcing data access
+  routes/        HTTP handlers (orders, subscriptions, cancellation)
+  middleware/    requireAuth / requireSubscriber (JWT)
+  services/      command orchestration (start, offers, accept, confirm)
+  domain/        pure rules: eligibility, invariants, shared XState config
+  repositories/  scope-enforcing data access + transaction/lock helpers
   scripts/       dev-only token minter
   validation.ts  zod boundary schemas
   db.ts          shared pg pool
-  app.ts         app factory (healthz, json, router, error handler)
+  app.ts         app factory (healthz, readyz, json, routers, error handler)
   server.ts      listener
-tests/           Vitest + supertest (52 tests)
-db/init.sql      dev schema stand-in + seed
+web/             standalone Vite + React + TS package (D026)
+  src/           api client, UI wrapper machine, flow component, styles
+  tests/         Vitest + Testing Library component/machine tests
+  nginx.conf     static SPA + same-origin /v1 proxy
+tests/           Vitest + supertest (API)
+e2e/             Playwright spec (compose stack)
+db/migrations/   001 init · 002 expand · 003 backfill · 004 contract
+db/seed*.sql     idempotent dev seed (base + offer catalog)
+scripts/         migrate, seed, live-migration demo
 specs/           living specs (merged at converge)
 changes/         plan-first artifacts + review reports
-docs/            decision log (ADRs land at converge)
+docs/            decision log, ADRs, migrations, CWV measurement, demo
+Dockerfile       API image (multi-stage, non-root)
+Dockerfile.web   web image (build stage -> unprivileged nginx)
 ```
 
 ## Status
 
-Part 1: tasks 1–8 implemented; every task passes a fresh-context review
-gate before it is marked done (reports and remediation cycles in
-`changes/archive/2026-12-02-part-1-orders-fix/reviews/`). Parts 2–6 in progress.
+- **Part 1: converged.** 8 tasks plus remediation cycles; the change is
+  archived under `changes/archive/2026-12-02-part-1-orders-fix/` and its
+  deltas merged into `specs/`.
+- **Part 2: implementation complete** (tasks 1–18, including the carries
+  and the user-requested demo artifact). Gates green: 138 API tests +
+  20 web tests + 1 Playwright E2E spec. Per D023 the four-persona ship
+  review runs once over the whole change; its reports land in
+  `changes/part-2-cancellation-flow/`. Living specs merge at converge.
+- **Parts 3–6:** not started in this repository yet.
