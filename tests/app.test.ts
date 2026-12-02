@@ -1,6 +1,43 @@
+import { SignJWT } from "jose";
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
+import { TOKEN_AUDIENCE, TOKEN_ISSUER } from "../src/middleware/auth";
+
+const mocks = vi.hoisted(() => ({
+  checkDatabaseReady: vi.fn(),
+  getSubscription: vi.fn(),
+}));
+
+vi.mock("../src/repositories/health", () => ({
+  checkDatabaseReady: mocks.checkDatabaseReady,
+}));
+// The subscriptions read rethrows non-AppError failures, which is the
+// reachable path into the app error handler's 500 log branch.
+vi.mock("../src/repositories/subscriptions", () => ({
+  getSubscription: mocks.getSubscription,
+}));
+
+const key = new TextEncoder().encode(process.env.JWT_SECRET);
+
+function subscriberToken(): Promise<string> {
+  return new SignJWT({ merchantId: "m-1", subscriberId: "s-1" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuer(TOKEN_ISSUER)
+    .setAudience(TOKEN_AUDIENCE)
+    .setIssuedAt()
+    .setExpirationTime("1h")
+    .sign(key);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.checkDatabaseReady.mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 // Regression guard for review C4 (task 3): without the fail-closed error
 // middleware Express answers malformed JSON with an HTML page carrying a
@@ -63,5 +100,53 @@ describe("app error handling", () => {
 
     expect(res.status).toBe(415);
     expect(res.body).toEqual({ error: "unsupported content encoding" });
+  });
+});
+
+describe("GET /readyz (health delta, D027)", () => {
+  it("answers 200 ready without auth when the database answers the probe", async () => {
+    const res = await request(createApp()).get("/readyz");
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: "ready" });
+    expect(mocks.checkDatabaseReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers 503 unavailable with no internals when the probe fails", async () => {
+    mocks.checkDatabaseReady.mockRejectedValue(
+      new Error("connect ECONNREFUSED 127.0.0.1:5432"),
+    );
+    const res = await request(createApp()).get("/readyz");
+    expect(res.status).toBe(503);
+    // Exact body: no driver message, no stack, no host detail.
+    expect(res.body).toEqual({ status: "unavailable" });
+    expect(JSON.stringify(res.body)).not.toContain("ECONNREFUSED");
+  });
+
+  it("leaves liveness untouched: /healthz never probes the database", async () => {
+    const res = await request(createApp()).get("/healthz");
+    expect(res.status).toBe(200);
+    expect(mocks.checkDatabaseReady).not.toHaveBeenCalled();
+  });
+});
+
+describe("app-handler log shape (task 16 carry)", () => {
+  it("logs exactly one message string for a 500 — no object, no body", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    // A driver-style message: the handler must pass the message only, never
+    // the error object (whose detail/query fields can carry row values).
+    mocks.getSubscription.mockRejectedValue(
+      new Error("relation \"subscriptions\" does not exist"),
+    );
+
+    const res = await request(createApp())
+      .get("/v1/subscriptions/sub-1")
+      .set("Authorization", `Bearer ${await subscriberToken()}`);
+
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: "internal error" });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]).toEqual([
+      'relation "subscriptions" does not exist',
+    ]);
   });
 });

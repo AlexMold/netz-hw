@@ -6,7 +6,7 @@ const { queryMock } = vi.hoisted(() => ({ queryMock: vi.fn() }));
 vi.mock("../src/db", () => ({ pool: { query: queryMock } }));
 
 const SCOPED_SQL =
-  "SELECT id, total_cents, status FROM orders WHERE merchant_id = $1 AND status = $2";
+  "SELECT id, total_cents, status FROM orders WHERE merchant_id = $1 AND status = $2 ORDER BY id LIMIT 100";
 
 beforeEach(() => {
   queryMock.mockReset();

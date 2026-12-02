@@ -2,6 +2,7 @@ import express, { type ErrorRequestHandler } from "express";
 import cancellationRouter from "./routes/cancellation";
 import ordersRouter from "./routes/orders";
 import subscriptionsRouter from "./routes/subscriptions";
+import { checkDatabaseReady } from "./repositories/health";
 
 // Fail-closed JSON errors (D004/D007): known body-parser failures map to
 // their client-error status, anything else → 500, generic bodies only.
@@ -50,6 +51,18 @@ export function createApp() {
   // round-trip (readiness would need a scoped DB check — Part 2 decision).
   app.get("/healthz", (_req, res) => {
     res.json({ status: "ok" });
+  });
+  // Readiness probe (D027, health delta): DB reachability, auth-free, no
+  // data, no internals. Deliberately NOT the container healthcheck — a DB
+  // blip must not restart the API (D016 keeps liveness and readiness apart).
+  app.get("/readyz", async (_req, res) => {
+    try {
+      await checkDatabaseReady();
+      res.json({ status: "ready" });
+    } catch {
+      // A probe reports availability, never driver detail.
+      res.status(503).json({ status: "unavailable" });
+    }
   });
   app.use(express.json());
   app.use("/v1", ordersRouter);
